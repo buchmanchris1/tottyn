@@ -13,7 +13,6 @@ function httpUrl(value?: string) {
 
 export const apiUrl = httpUrl(process.env.EXPO_PUBLIC_API_URL);
 export const dashboardUrl = httpUrl(process.env.EXPO_PUBLIC_DASHBOARD_URL);
-const linkOrigin = httpUrl(process.env.EXPO_PUBLIC_MOBILE_LINK_ORIGIN)?.origin;
 const dashboardSections = new Set([
   "", "scraper", "leads", "mail-profiles", "mailers", "bmailers", "developer", "settings", "profile",
 ]);
@@ -33,18 +32,4 @@ export function destinationUrl(destination: unknown) {
     // An invalid tap destination falls back to the dashboard.
   }
   return dashboardUrl;
-}
-
-export function provisioningCode(value: string) {
-  try {
-    const url = new URL(value);
-    const schemeLink = process.env.EXPO_PUBLIC_MOBILE_ENVIRONMENT === "development" &&
-      url.protocol === "tottyn:" && url.host === "provision" && !url.pathname;
-    const verifiedLink = url.protocol === "https:" && url.origin === linkOrigin && url.pathname === "/mobile/provision";
-    if (url.username || url.password || (!schemeLink && !verifiedLink)) return null;
-    const code = new URLSearchParams(url.hash.slice(1)).get("code");
-    return code && /^[a-f0-9]{64}$/.test(code) ? code : null;
-  } catch {
-    return null;
-  }
 }

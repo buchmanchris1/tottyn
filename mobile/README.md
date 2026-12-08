@@ -1,95 +1,83 @@
 # Tottyn notification companion
 
-Tottyn is a single-screen Android and iOS app for private, administrator-approved notifications. The **Open App** button and notification taps open the dashboard in the default browser. The dashboard handles web login.
+Install the standalone APK, open Tottyn, and allow notifications. The app registers automatically and shows a device code while it waits for an administrator to approve it. After approval, tap **Try again** or reopen the app. **Open App** and notification taps open the dashboard in the default browser. The dashboard handles login.
 
-## Install and run
+## 1. Configure Firebase and the backend
 
-From `mobile/`:
+Register Android app `com.tottyn.companion` in Firebase and enable FCM HTTP v1. Place the matching `google-services.json` in `mobile/` or point `GOOGLE_SERVICES_JSON` to the file. Give a Firebase service account send access to the project and set `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY` on the backend. Keep those credentials out of the mobile app.
 
-```bash
+Set `MOBILE_PUSH_ENABLED=1` in the backend environment, then apply the migration before starting the updated server.
+
+```powershell
+cd backend
 npm ci
-npm run typecheck
-npm run lint
-npx expo install --check
-npm run doctor
-npm run config:check
+npm run db:migrate
 npm start
 ```
 
-Copy `.env.example` to `.env` and fill in the API and dashboard origins. During development use a reachable device-to-host address and prefer HTTPS. A physical phone cannot reach the computer's backend at its own localhost. Native platform network policies may block plain HTTP even in development. Use a native development build with `npm run android` or `npm run ios`. Local iOS compilation requires macOS and Xcode. Expo Go does not provide the production push workflow.
+Approved registrations from earlier releases remain approved. Pending registrations expire after 24 hours. The delivery queue only includes approved devices whose account still has the Admin role. The worker rechecks this before dispatch.
 
-Configure EAS with `npx eas-cli init` and set up the named EAS environments from `.env.example`. Keep distinct backend databases and provider projects for development, preview, and production. Build profiles share the same native identifiers and replace each other on a device. Configure separate identifiers and provider projects before distributing variants that need to coexist.
+## 2. Set the production app configuration
 
-## Native setup and builds
+From `mobile/`, copy the example when creating a new local environment file and fill in its values.
 
-### Android
-
-1. Register `com.tottyn.companion` in your Firebase project, enable Firebase Cloud Messaging HTTP v1, and download the matching Android `google-services.json`. Set `GOOGLE_SERVICES_JSON` to its local path or provide it as an EAS file variable.
-2. Give the backend FCM service account permission to send messages in that project. Configure its project ID, client email and private key in the backend secret store. The Android configuration is public client configuration. It must never be replaced by a service account key file.
-3. Configure or import the Android signing keystore in EAS. Use an upload key for Play App Signing as appropriate.
-
-```bash
-npx eas-cli build --platform android --profile development
-npx eas-cli build --platform android --profile preview
-npx eas-cli build --platform android --profile production
+```powershell
+cd mobile
+Copy-Item .env.example .env
+npm ci
 ```
 
-Preview produces an internal APK. Production produces an AAB.
+Set `EXPO_PUBLIC_MOBILE_ENVIRONMENT=production`. Set `EXPO_PUBLIC_API_URL` to the externally reachable HTTPS Express API origin and `EXPO_PUBLIC_DASHBOARD_URL` to the HTTPS web dashboard origin. These are origins without paths, credentials, queries, or fragments. Keep preview and development connected to their own backend and Firebase projects.
 
-### iOS
+## 3. Install Android tools and create a release key
 
-1. Register `com.tottyn.companion` as an explicit Apple App ID with Push Notifications enabled.
-2. Configure an Apple Developer Team, signing certificates and provisioning profiles in EAS. Register test devices for internal builds.
-3. Create an APNs signing key. Set the key, key ID, team ID, bundle ID (topic) and APNs environment on the backend. Match the built app's `aps-environment` entitlement. Internal distribution can use a production entitlement.
-4. Use the production build with App Store Connect and TestFlight or App Store distribution.
+Install Node.js 22.13 or newer, JDK 17, and Android Studio with Android SDK Command-line Tools (latest). Set `JAVA_HOME` to the JDK directory and `ANDROID_HOME` to the SDK directory, typically `%LOCALAPPDATA%\Android\Sdk`. With a new PowerShell session, run:
 
-```bash
-npx eas-cli build --platform ios --profile development
-npx eas-cli build --platform ios --profile preview
-npx eas-cli build --platform ios --profile production
-npx eas-cli submit --platform ios --profile production
+```powershell
+& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" --licenses
+& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
 ```
 
-### Verified provisioning links
+For the **first** release, generate a key outside the repository. If an APK was already distributed, use its existing signing key instead.
 
-Set the same HTTPS origin in the backend's `MOBILE_LINK_ORIGIN` and the app's `EXPO_PUBLIC_MOBILE_LINK_ORIGIN`. Serve the following directly over HTTPS, without redirects:
+```powershell
+& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v -storetype PKCS12 -keystore "$env:USERPROFILE\tottyn-release.p12" -alias tottyn -keyalg RSA -keysize 2048 -validity 10000
+```
 
-- `/.well-known/assetlinks.json` with Android package `com.tottyn.companion`, the relevant distribution signing certificate SHA-256 fingerprints, and `delegate_permission/common.handle_all_urls`.
-- `/.well-known/apple-app-site-association` with the Apple Team ID plus bundle ID and a component matching `/mobile/provision`.
+Set `ANDROID_KEYSTORE` to that file, `ANDROID_KEY_ALIAS=tottyn`, and `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_PASSWORD` to the key's passwords in the ignored local `.env` or a secret environment. For a keytool-generated PKCS12 store, set both passwords to the store password. Keep a secure backup of the original key and preserve it for every subsequent update. Set `ANDROID_VERSION_CODE` higher than every distributed release, including EAS builds.
 
-Provide a simple fallback page on `/mobile/provision` that instructs the admin to install and open Tottyn. The one-time code travels in a URL fragment. Keep it out of analytics, support tickets and logs. Use the development-only `tottyn://provision#code=…` fallback with trusted test devices when verified links are unavailable.
+## 4. Build and distribute
 
-## Backend and device management
+```powershell
+cd mobile
+npm run build:apk
+Get-Item .\dist\tottyn.apk
+```
 
-Copy the relevant settings from [the backend example](../backend/.env.mobile.example) into the backend's own environment. Apply the existing migration command from `backend/` with `npm run db:migrate`. Enable the worker with `MOBILE_PUSH_ENABLED=1` after configuring the providers you intend to test. Keep the backend reachable over HTTPS and attach your normal ingress rate limits. The existing Redis rate limit also covers these endpoints.
+The command validates release settings, runs Expo prebuild and Gradle, verifies the APK signature, and writes `mobile/dist/tottyn.apk` on success. If the command fails, an older APK may still be in that folder. Send the newly generated file through WhatsApp as a document. Android may ask the recipient to allow installation from the app opening the file. The recipient needs no developer account or companion software.
 
-Use an authenticated **Admin** session bearer token with the Express API. A session can be obtained from the existing `POST /api/auth/login` operation using a trusted local API client. Disable request/response logging for credential operations and avoid putting secrets in shell history. The mobile app itself has no admin credentials.
+EAS is optional. For a cloud-built APK, configure its preview environment and the same signing key, then run `npx eas-cli build --platform android --profile preview`. EAS production remains an AAB build. iOS remains available separately through `npx eas-cli build --platform ios --profile preview` after configuring Apple signing and the APNs values in `backend/.env.mobile.example`.
 
-| Method and path | Purpose |
-| --- | --- |
-| `POST /api/mobile/admin/provision` | Returns a link with a 10-minute, single-use code. Open it directly on the intended device. |
-| `GET /api/mobile/admin/devices` | Lists the signed-in admin's registrations and last-seen times. |
-| `DELETE /api/mobile/admin/devices/:id` | Revokes a registration and stops future deliveries. |
-| `POST /api/mobile/register` | Exchanges the link and native push token for a device credential. Called by the app. |
-| `PUT /api/mobile/registration` | Verifies a device credential, restores its registration and updates or clears its push token. Called by the app. |
+## 5. Approve the device and test
 
-If registration is lost after reinstall, revoke the old device before opening a fresh link. If a provisioning response is lost, revoke any device entry created during that attempt and generate a replacement link. Device credential and approval lookups use digests, and the app stores its credential in the OS secure store. A removed administrator's device is ineligible for delivery. Revocation cannot recall a push that the provider already accepted.
+Use PowerShell to sign in through the existing backend, list devices, and approve the UUID that matches the code on the phone. Keep the session token out of command history and logs.
 
-### Delivery and privacy
+```powershell
+$api = "https://YOUR-EXPRESS-API-ORIGIN"
+$login = Get-Credential -Message "Tottyn administrator"
+$session = Invoke-RestMethod -Uri "$api/api/auth/login" -Method Post -ContentType "application/json" -Body (@{
+  username = $login.UserName
+  password = $login.GetNetworkCredential().Password
+} | ConvertTo-Json)
+$headers = @{ Authorization = "Bearer $($session.token)" }
+Invoke-RestMethod -Uri "$api/api/mobile/admin/devices" -Headers $headers
+$id = Read-Host "Paste the full ID that matches the device code"
+Invoke-RestMethod -Uri "$api/api/mobile/admin/devices/$id/approve" -Method Post -Headers $headers
 
-Existing PostgreSQL notification inserts transactionally enqueue delivery rows for approved devices. New registrations do not receive historical notifications. The existing backend process leases delivery rows and uses FCM HTTP v1 on Android and direct APNs on iOS. A notification/device constraint and provider tags reduce duplicates. Transient errors retry with bounded exponential backoff, and stale deliveries expire. Definitively invalid tokens are cleared only if the device still holds the token encountered by the attempt. Provider acceptance is recorded separately from OS display, which remains under the system's control.
+# To revoke a device when needed
+Invoke-RestMethod -Uri "$api/api/mobile/admin/devices/$id" -Method Delete -Headers $headers
+```
 
-Native pushes show the event type with a short prompt to view details. Lead information and detailed operational messages remain in the authenticated dashboard. The mobile client restricts tap destinations to configured dashboard sections and opens them without credentials. Provider delivery is not an end-to-end encrypted messaging channel.
+Run the revoke command only when removing access. After approval, confirm **Enabled** on the phone and trigger a scraper milestone in a test environment. Check foreground, background, normally closed and lock-screen presentation, notification taps, and **Open App**. Confirm that pending devices receive nothing and revoked devices receive no new deliveries. OS permission, Focus, network, battery controls, and force-stop settings can affect delivery. A provider-accepted push cannot be recalled.
 
-## Appearance and behavior
-
-The original SVGs in `logo/` are authoritative. The files in `assets/` are native derivatives. The Android small icon uses white brand strokes on transparency. App icons, native splash, notification icon/accent, application links, and entitlement changes require a new native build. Outfit and theme tokens follow the admin dashboard. Channel IDs and foreground behavior live in `src/notifications/config.ts`; provider message priority, category, and APNs thread grouping live on the backend. Android users control channel settings after creation. Publish a new channel ID if an app update needs different channel defaults, and update the backend category together with the mobile build.
-
-## Validation workflow
-
-- On a test admin, issue a link, restore registration after a cold launch, test expiry and reuse, rotate the token, then revoke the device and confirm it stops receiving new events.
-- Turn network access and notification permission off independently. Verify Offline is distinct from Disabled, and repeat with a revoked registration.
-- On both platforms, trigger real scraper milestones in a test environment. Check native sound, grouping, banners, tapping, and the dashboard's unread updates. Repeat with the phone locked and the app foregrounded, backgrounded, and normally closed.
-- Use the OS notification settings if alerts are muted. Focus, notification summaries, battery controls, Android force-stop and other platform conditions can suppress or delay delivery. No background keep-alive runs to override those controls.
-
-Native setup references are available in [Expo's notifications guide](https://docs.expo.dev/versions/v57.0.0/sdk/notifications/), [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api), and [Apple's APNs provider documentation](https://developer.apple.com/documentation/usernotifications/establishing-a-connection-to-apns).
+Local checks from `mobile/` are `npm run typecheck`, `npm run lint`, `npx expo install --check`, `npm run doctor`, and `npm run config:check`. [Expo Android setup](https://docs.expo.dev/get-started/set-up-your-environment/) · [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)

@@ -3,15 +3,15 @@ import { rateLimit } from "express-rate-limit";
 import { RedisStore, type RedisReply } from "rate-limit-redis";
 import { env } from "../config/env.ts";
 
-export function createRateLimiter(redis: Redis) {
+export function createRateLimiter(redis: Redis, scope?: { name: string; limit: number }) {
   return rateLimit({
     windowMs: env.rateLimit.windowMs,
-    limit: env.rateLimit.limit,
+    limit: scope ? Math.min(env.rateLimit.limit, scope.limit) : env.rateLimit.limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     passOnStoreError: false,
     store: new RedisStore({
-      prefix: env.rateLimit.prefix,
+      prefix: env.rateLimit.prefix + (scope ? scope.name + ":" : ""),
       sendCommand: async (command, ...args) => {
         try {
           return await redis.call(command, ...args) as RedisReply;

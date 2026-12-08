@@ -52,9 +52,9 @@ export async function deliverNext() {
        FROM candidate c WHERE q.notification_id=c.notification_id AND q.device_id=c.device_id
        RETURNING q.notification_id,q.device_id,q.attempts
      ) SELECT c.*, n.created_at,n.event_key,n.kind,n.href,d.platform,
-       CASE WHEN u.role='Admin' AND d.revoked_at IS NULL THEN d.push_token END AS push_token
+       CASE WHEN u.role='Admin' AND d.approved_at IS NOT NULL AND d.revoked_at IS NULL THEN d.push_token END AS push_token
        FROM claimed c JOIN tottyn_mobile.devices d ON d.id=c.device_id
-       JOIN tottyn_auth.users u ON u.id=d.user_id
+       LEFT JOIN tottyn_auth.users u ON u.id=d.user_id
        JOIN tottyn_notifications.items n ON n.id=c.notification_id`, [lease],
   );
   if (!job) return false;

@@ -28,6 +28,7 @@ export function createApp(redis: Redis) {
   app.use("/api/auth", createAuthRouter(redis));
   app.use("/api/scraper", scraperRouter);
   app.use("/api/notifications", notificationsRouter);
+  app.use("/api/mobile/registration", createRateLimiter(redis, { name: "mobile-registration", limit: 20 }));
   app.use("/api/mobile", mobileDevicesRouter);
   app.use(notFound);
   app.use(handleError);

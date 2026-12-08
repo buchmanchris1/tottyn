@@ -1,14 +1,22 @@
 import * as SecureStore from "expo-secure-store";
+import { getRandomBytesAsync } from "expo-crypto";
 import { apiUrl } from "./environment";
 
 const storeKey = "tottyn.device.credential";
+const permissionKey = "tottyn.device.permission-requested";
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
-const credentialPattern = /^[a-f0-9]{64}$/;
-
 export const credentialStore = {
   get: () => SecureStore.getItemAsync(storeKey, options),
-  save: (value: string) => SecureStore.setItemAsync(storeKey, value, options),
-  clear: () => SecureStore.deleteItemAsync(storeKey, options),
+  hasRequestedPermission: () => SecureStore.getItemAsync(permissionKey, options),
+  recordPermissionRequest: () => SecureStore.setItemAsync(permissionKey, "1", options),
+  async getOrCreate() {
+    const existing = await SecureStore.getItemAsync(storeKey, options);
+    if (existing) return existing;
+    const bytes = await getRandomBytesAsync(32);
+    const credential = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    await SecureStore.setItemAsync(storeKey, credential, options);
+    return credential;
+  },
 };
 
 export class DeviceApiError extends Error {
@@ -42,14 +50,10 @@ async function request(path: string, method: string, body: object, credential?: 
 
 type Platform = "ios" | "android";
 
-export async function registerDevice(code: string, platform: Platform, pushToken: string) {
-  const registration = await request("/api/mobile/register", "POST", { code, platform, pushToken });
-  if (typeof registration?.credential !== "string" || !credentialPattern.test(registration.credential)) {
-    throw new DeviceApiError(502);
-  }
-  await credentialStore.save(registration.credential);
-}
-
-export async function updateDevice(credential: string, platform: Platform, pushToken: string | null) {
-  await request("/api/mobile/registration", "PUT", { platform, pushToken }, credential);
+export async function updateDevice(credential: string, platform: Platform, pushToken: string | null):
+  Promise<{ id: string; status: "approved" | "pending" }> {
+  const registration = await request("/api/mobile/registration", "PUT", { platform, pushToken }, credential);
+  if (typeof registration?.id !== "string" ||
+      (registration.status !== "pending" && registration.status !== "approved")) throw new DeviceApiError(502);
+  return registration;
 }

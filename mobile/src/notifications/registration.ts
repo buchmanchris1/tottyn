@@ -1,19 +1,16 @@
 import * as Notifications from "expo-notifications";
 import * as Application from "expo-application";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, Platform } from "react-native";
-import { apiUrl, provisioningCode } from "../services/environment";
-import { credentialStore, DeviceApiError, registerDevice, updateDevice } from "../services/device-api";
+import { AppState, Platform } from "react-native";
+import { apiUrl } from "../services/environment";
+import { credentialStore, DeviceApiError, updateDevice } from "../services/device-api";
 import { configureNotifications } from "./config";
 
-export type Status = "Connecting" | "Enabled" | "Disabled" | "Not Connected" | "Offline" | "Unavailable";
+export type Status = "Connecting" | "Enabled" | "Pending Approval" | "Disabled" | "Not Connected" | "Offline" | "Unavailable";
 type Connection = { status: Status; description: string; action?: "enable" | "settings" | "retry" };
 
 const connecting: Connection = { status: "Connecting", description: "Checking this device…" };
 const enabled: Connection = { status: "Enabled", description: "You're connected to Tottyn." };
-const disconnected: Connection = {
-  status: "Not Connected", description: "Open a device link from your Tottyn administrator.", action: "retry",
-};
 
 function permissionGranted(permissions: Notifications.NotificationPermissionsStatus) {
   return Platform.OS === "ios"
@@ -41,41 +38,30 @@ export function useDeviceRegistration() {
 
   useEffect(() => {
     let mounted = true;
-    let code: string | null = null;
     let queue = Promise.resolve();
     let pending = false;
     let requestPermission = false;
     let rotatedToken: string | undefined;
-
     const show = (next: Connection) => { if (mounted) setConnection(next); };
 
     async function synchronize(prompt: boolean) {
-      if (!apiUrl || !Application.applicationId || !/^com\.tottyn\.companion$/.test(Application.applicationId)) {
+      if (!apiUrl || Application.applicationId !== "com.tottyn.companion") {
         show({ status: "Unavailable", description: "Use a configured Tottyn native build." });
         return;
       }
       show(connecting);
-      const activeCode = code;
-      let credential: string | null = null;
       try {
-        credential = await credentialStore.get();
-        if (!credential && !activeCode) {
-          show(disconnected);
-          return;
-        }
+        const platform = Platform.OS as "android" | "ios";
         await configureNotifications();
         let permissions = await Notifications.getPermissionsAsync();
-        if (prompt && permissions.canAskAgain && !permissionGranted(permissions)) {
+        const firstPrompt = !await credentialStore.hasRequestedPermission();
+        if ((prompt || firstPrompt) && permissions.canAskAgain && !permissionGranted(permissions)) {
+          await credentialStore.recordPermissionRequest();
           permissions = await Notifications.requestPermissionsAsync();
         }
         if (!permissionGranted(permissions)) {
-          if (credential) {
-            try {
-              await updateDevice(credential, Platform.OS as "android" | "ios", null);
-            } catch (error) {
-              if (error instanceof DeviceApiError && error.status === 401) await credentialStore.clear();
-            }
-          }
+          const credential = await credentialStore.get();
+          if (credential) await updateDevice(credential, platform, null).catch(() => undefined);
           show({
             status: "Disabled", description: "Allow notifications to receive Tottyn alerts.",
             action: permissions.canAskAgain ? "enable" : "settings",
@@ -86,31 +72,21 @@ export function useDeviceRegistration() {
         const token = rotatedToken ?? (await getNativeToken()).data;
         rotatedToken = undefined;
         if (typeof token !== "string") throw new Error("Native push token is unavailable");
-        const platform = Platform.OS as "android" | "ios";
-        if (credential) {
-          await updateDevice(credential, platform, token);
-          if (code === activeCode) code = null;
-        }
-        else if (activeCode) {
-          await registerDevice(activeCode, platform, token);
-          if (code === activeCode) code = null;
-        }
-        show(enabled);
+        const credential = await credentialStore.getOrCreate();
+        const device = await updateDevice(credential, platform, token);
+        show(device.status === "approved" ? enabled : {
+          status: "Pending Approval",
+          description: `Share device code ${device.id.slice(-8).toUpperCase()} with your Tottyn administrator. Check again after approval.`,
+          action: "retry",
+        });
       } catch (error) {
-        if (error instanceof DeviceApiError && error.status === 401) {
-          if (credential) {
-            await credentialStore.clear();
-            if (code) {
-              schedule();
-              return;
-            }
-          }
-          if (code === activeCode) code = null;
-          show({ ...disconnected, description: "This device link or registration is no longer active. Ask your administrator for a new link." });
-          return;
-        }
-        if (error instanceof DeviceApiError && error.status === 409) {
-          show({ ...disconnected, description: "Ask your administrator to revoke the old registration and send a new link." });
+        if (error instanceof DeviceApiError && [401, 403, 409].includes(error.status)) {
+          show({
+            status: "Not Connected",
+            description: error.status === 409 ? "Ask your administrator to revoke the previous device entry, then try again."
+              : "This device registration is inactive. Contact your Tottyn administrator.",
+            action: "retry",
+          });
           return;
         }
         const offline = error instanceof DeviceApiError && error.status === 0;
@@ -131,31 +107,21 @@ export function useDeviceRegistration() {
         pending = false;
         const shouldPrompt = requestPermission;
         requestPermission = false;
-        if (mounted) await synchronize(shouldPrompt);
+        if (mounted && AppState.currentState !== "background") await synchronize(shouldPrompt);
       }).catch(() => show({ status: "Unavailable", description: "I couldn't restore this device.", action: "retry" }));
     }
 
-    function acceptLink(url: string | null) {
-      if (!url) return;
-      const next = provisioningCode(url);
-      if (next) {
-        code = next;
-        schedule(true);
-      }
-    }
-
     refresh.current = schedule;
-    const links = Linking.addEventListener("url", ({ url }) => acceptLink(url));
     const foreground = AppState.addEventListener("change", (state) => { if (state === "active") schedule(); });
     const tokens = Notifications.addPushTokenListener(({ data }) => {
       if (typeof data !== "string") return;
       rotatedToken = data;
       schedule();
     });
-    void Linking.getInitialURL().then(acceptLink).catch(() => undefined).finally(() => schedule());
+    schedule();
+
     return () => {
       mounted = false;
-      links.remove();
       foreground.remove();
       tokens.remove();
     };

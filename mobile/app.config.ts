@@ -1,7 +1,9 @@
 import type { ExpoConfig } from "expo/config";
 import { existsSync } from "node:fs";
 
-const associatedHost = process.env.EXPO_PUBLIC_MOBILE_LINK_ORIGIN;
+// Expo and the standalone Node build share these release checks.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { requireReleaseOrigins, validateFirebase } = require("./release-config.cjs");
 const firebaseConfig = process.env.GOOGLE_SERVICES_JSON || "./google-services.json";
 const identifier = "com.tottyn.companion";
 const brand = "#465FFF";
@@ -15,22 +17,20 @@ if (profile && (!environment || !process.env.EXPO_PUBLIC_API_URL || !process.env
 if (profile && profile !== environment) {
   throw new Error("The EAS build profile must match EXPO_PUBLIC_MOBILE_ENVIRONMENT.");
 }
-if (profile && environment !== "development" && !associatedHost) {
-  throw new Error("Set the verified mobile link origin for preview and production.");
+if (profile && profile !== "development") requireReleaseOrigins();
+if (profile && process.env.EAS_BUILD_PLATFORM === "android") {
+  validateFirebase(firebaseConfig);
 }
-if (profile && process.env.EAS_BUILD_PLATFORM === "android" && !existsSync(firebaseConfig)) {
-  throw new Error("Supply the Android google-services.json through GOOGLE_SERVICES_JSON.");
-}
-for (const value of [process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_DASHBOARD_URL, associatedHost]) {
+for (const value of [process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_DASHBOARD_URL]) {
   if (!value) continue;
   const url = new URL(value);
   if (url.username || url.password || url.pathname !== "/" || url.search || url.hash || (url.protocol !== "https:" &&
-      (environment !== "development" || url.protocol !== "http:" || value === associatedHost))) {
+      (environment !== "development" || url.protocol !== "http:"))) {
     throw new Error("Tottyn requires HTTPS URLs outside local development.");
   }
 }
 
-const linkHost = associatedHost ? new URL(associatedHost).hostname : undefined;
+const versionCode = Number(process.env.ANDROID_VERSION_CODE || 1);
 const config: ExpoConfig = {
   name: "Tottyn",
   slug: "tottyn-companion",
@@ -43,22 +43,16 @@ const config: ExpoConfig = {
     bundleIdentifier: identifier,
     icon,
     supportsTablet: true,
-    ...(linkHost && { associatedDomains: ["applinks:" + linkHost] }),
   },
   android: {
     package: identifier,
+    versionCode,
     ...(existsSync(firebaseConfig) && { googleServicesFile: firebaseConfig }),
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       monochromeImage: "./assets/adaptive-icon.png",
       backgroundColor: brand,
     },
-    ...(linkHost && {
-      intentFilters: [{
-        action: "VIEW", autoVerify: true, category: ["BROWSABLE", "DEFAULT"],
-        data: [{ scheme: "https", host: linkHost, path: "/mobile/provision" }],
-      }],
-    }),
   },
   plugins: [
     ["expo-notifications", {

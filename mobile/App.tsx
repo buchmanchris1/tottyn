@@ -29,6 +29,7 @@ function HomeScreen() {
   const semibold = fontsLoaded ? { fontFamily: "Outfit_600SemiBold" } : { fontWeight: "600" as const };
   const color = {
     Connecting: theme.icon, Enabled: theme.success, Disabled: theme.warning,
+    "Pending Approval": theme.warning,
     "Not Connected": theme.muted, Offline: theme.warning, Unavailable: theme.error,
   }[connection.status];
 

@@ -11,6 +11,7 @@ node_modules/
 *.p8
 *.jks
 *.keystore
+*.p12
 *.mobileprovision
 /mobile/.expo/
 /mobile/android/
