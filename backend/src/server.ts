@@ -4,6 +4,7 @@ import { env } from "./config/env.ts";
 import { postgres, redis } from "./services/connections.ts";
 import { log } from "./utils/logger.ts";
 import { runScraper } from "./services/scraper-worker.ts";
+import { runMobilePush } from "./services/mobile-push-worker.ts";
 
 let server: Server | undefined;
 let stopping = false;
@@ -60,7 +61,9 @@ try {
       stop("http_server_error", 1);
     });
     server.listen(env.port, () => {
-      worker = runScraper(redis, workerAbort.signal);
+      const workers = [runScraper(redis, workerAbort.signal)];
+      if (process.env.MOBILE_PUSH_ENABLED === "1") workers.push(runMobilePush(workerAbort.signal));
+      worker = Promise.all(workers).then(() => undefined);
       log("info", "server_listening", { port: env.port });
     });
   }

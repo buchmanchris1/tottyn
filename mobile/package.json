@@ -1,0 +1,41 @@
+{
+  "name": "tottyn-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint App.tsx index.ts app.config.ts src",
+    "doctor": "expo-doctor",
+    "config:check": "expo config --type introspect"
+  },
+  "dependencies": {
+    "@expo-google-fonts/outfit": "^0.4.3",
+    "@expo/vector-icons": "^15.0.2",
+    "expo": "~57.0.9",
+    "expo-application": "~57.0.3",
+    "expo-dev-client": "~57.0.22",
+    "expo-font": "~57.0.4",
+    "expo-notifications": "~57.0.26",
+    "expo-secure-store": "~57.0.4",
+    "expo-splash-screen": "~57.0.12",
+    "expo-system-ui": "~57.0.4",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0"
+  },
+  "overrides": {
+    "@expo/fingerprint": { "minimatch": "^11.0.8" }
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "~19.2.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~57.0.2",
+    "expo-doctor": "^1.21.9",
+    "typescript": "~6.0.3"
+  }
+}

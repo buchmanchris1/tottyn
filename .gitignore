@@ -8,6 +8,15 @@ node_modules/
 !.env.*.example
 *.pem
 *.key
+*.p8
+*.jks
+*.keystore
+*.mobileprovision
+/mobile/.expo/
+/mobile/android/
+/mobile/ios/
+/mobile/google-services.json
+/mobile/credentials.json
 
 # Next.js and compiled output
 .next/
@@ -63,3 +72,4 @@ desktop.ini
 AGENTS.md
 AGENTS.checklist.md
 agent.md
+!/mobile/AGENTS.md

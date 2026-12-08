@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { createAuthRouter } from "./routes/auth.ts";
 import { scraperRouter } from "./routes/scraper.ts";
 import { notificationsRouter } from "./routes/notifications.ts";
+import { mobileDevicesRouter } from "./routes/mobile-devices.ts";
 import { env } from "./config/env.ts";
 import { handleError, notFound } from "./middleware/errors.ts";
 import { createRateLimiter } from "./middleware/rate-limit.ts";
@@ -27,6 +28,7 @@ export function createApp(redis: Redis) {
   app.use("/api/auth", createAuthRouter(redis));
   app.use("/api/scraper", scraperRouter);
   app.use("/api/notifications", notificationsRouter);
+  app.use("/api/mobile", mobileDevicesRouter);
   app.use(notFound);
   app.use(handleError);
   return app;
