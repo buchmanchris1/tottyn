@@ -1,0 +1,70 @@
+import { createServer, type Server } from "node:http";
+import { createApp } from "./app.ts";
+import { env } from "./config/env.ts";
+import { postgres, redis } from "./services/connections.ts";
+import { log } from "./utils/logger.ts";
+import { runScraper } from "./services/scraper-worker.ts";
+
+let server: Server | undefined;
+let stopping = false;
+const workerAbort = new AbortController();
+let worker: Promise<void> | undefined;
+
+async function shutdown(reason: string, exitCode = 0) {
+  if (stopping) return;
+  stopping = true;
+  workerAbort.abort();
+  process.exitCode = exitCode;
+  log("info", "server_stopping", { reason });
+  const deadline = setTimeout(() => process.exit(1), 15000);
+  deadline.unref();
+
+  try {
+    const activeServer = server;
+    if (activeServer?.listening) {
+      await new Promise<void>((resolve, reject) => {
+        activeServer.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  } finally {
+    await worker;
+    redis.disconnect();
+    await postgres.end();
+    clearTimeout(deadline);
+  }
+}
+
+function stop(reason: string, exitCode = 0) {
+  void shutdown(reason, exitCode).catch(() => {
+    log("error", "shutdown_failed");
+    process.exitCode = 1;
+  });
+}
+
+process.once("SIGTERM", () => stop("SIGTERM"));
+process.once("SIGINT", () => stop("SIGINT"));
+
+let stage = "postgres";
+try {
+  await postgres.query("SELECT 1");
+  if (!stopping) {
+    stage = "redis";
+    await redis.connect();
+    await redis.ping();
+  }
+  if (!stopping) {
+    stage = "http";
+    server = createServer({ requestTimeout: 30000, headersTimeout: 10000, keepAliveTimeout: 5000 }, createApp(redis));
+    server.once("error", (error) => {
+      log("error", "http_server_error", { code: error instanceof Error && "code" in error ? error.code : undefined });
+      stop("http_server_error", 1);
+    });
+    server.listen(env.port, () => {
+      worker = runScraper(redis, workerAbort.signal);
+      log("info", "server_listening", { port: env.port });
+    });
+  }
+} catch (error) {
+  log("error", "startup_failed", { stage, code: error instanceof Error && "code" in error ? error.code : undefined });
+  stop("startup_failed", 1);
+}

@@ -1,0 +1,128 @@
+"use client";
+
+import { useRef, useState } from "react";
+import toast from "react-hot-toast";
+import { IoCheckmarkCircle, IoCloseCircle, IoRefresh } from "react-icons/io5";
+import TablePagination from "@/components/common/table-pagination";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { ScraperRequestError, scraperRequest } from "@/utils/scraper-client";
+import { tsdrCaseUrl } from "@/utils/tsdr-case-url";
+import AcceptReviewDialog, { type ReviewContact } from "./accept-review-dialog";
+
+export type ReviewRecord = { serialNumber: string; reason: string };
+
+const actions = [
+  { id: "accept", title: "Accept", Icon: IoCheckmarkCircle, color: "text-green-600 dark:text-green-400" },
+  { id: "reject", title: "Reject", Icon: IoCloseCircle, color: "text-red-600 dark:text-red-400" },
+  { id: "retry", title: "Retry lookup", Icon: IoRefresh, color: "text-brand-600 dark:text-brand-400" },
+] as const;
+type Action = (typeof actions)[number]["id"];
+const pageSize = 10;
+
+export default function ReviewList({ batchId, records, onUpdate }: {
+  batchId: string;
+  records: ReviewRecord[];
+  onUpdate: () => void;
+}) {
+  const [page, setPage] = useState(0);
+  const [pending, setPending] = useState<{ serial: string; action: Action }>();
+  const [editing, setEditing] = useState<string>();
+  const [draft, setDraft] = useState<Partial<ReviewContact>>();
+  const preview = useRef(0);
+  const acceptRow = useRef<HTMLElement | null>(null);
+  const [resolved, setResolved] = useState<string[]>([]);
+  const awaitingReview = records.filter(({ serialNumber }) => !resolved.includes(serialNumber));
+  const visible = Math.min(page, Math.max(0, Math.ceil(awaitingReview.length / pageSize) - 1));
+  const pageRows = awaitingReview.slice(visible * pageSize, (visible + 1) * pageSize);
+
+  async function openAccept(serialNumber: string, row: HTMLElement | null) {
+    const request = ++preview.current;
+    acceptRow.current = row;
+    setEditing(serialNumber);
+    setDraft(undefined);
+    try {
+      const contact = await scraperRequest<Partial<ReviewContact>>("review", "PATCH", { batchId, serialNumber, action: "preview" });
+      if (request === preview.current) setDraft(contact);
+    } catch (error) {
+      if (request === preview.current) {
+        toast.error(error instanceof Error ? error.message : "Could not prefill the contact.");
+        setDraft({});
+      }
+    }
+  }
+
+  async function handle(action: Action, serialNumber: string, row: HTMLElement | null, contact?: object) {
+    setPending({ serial: serialNumber, action });
+    try {
+      const result = await scraperRequest<{ reason: string } | undefined>(
+        "review", "PATCH", { batchId, serialNumber, action, contact },
+      );
+      if (action !== "retry" && row && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        await row.animate(
+          [{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: "translateX(12px)" }],
+          { duration: 160, easing: "ease-in", fill: "forwards" },
+        ).finished.catch(() => {});
+      }
+      if (action !== "retry") setResolved((previous) => [...previous, serialNumber]);
+      if (action === "accept") setEditing(undefined);
+      onUpdate();
+      toast.success(result?.reason ?? (action === "accept" ? "Lead added to the pool." : "Record rejected."));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update the record.");
+      setPending(undefined);
+      return error instanceof ScraperRequestError ? error.fields : [];
+    }
+    setPending(undefined);
+    return [];
+  }
+
+  return (
+    <details className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/3">
+      <summary className="cursor-pointer px-5 py-4 font-medium text-gray-800 sm:px-6 dark:text-white/90">
+        Records requiring review ({awaitingReview.length})
+      </summary>
+      {awaitingReview.length ? (
+        <>
+          <ul key={visible} className="divide-y divide-gray-100 border-t border-gray-100 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-200 dark:divide-gray-800 dark:border-gray-800">
+            {pageRows.map(({ serialNumber, reason }) => (
+              <li key={serialNumber} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm sm:px-6">
+                <div className="min-w-0">
+                  <a className="font-medium text-brand-600 underline underline-offset-2 dark:text-brand-400" href={tsdrCaseUrl(serialNumber)} target="_blank" rel="noopener noreferrer">
+                    {serialNumber}
+                  </a>
+                  <p className="mt-1 text-gray-600 dark:text-gray-400">{reason}</p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  {actions.map(({ id, title, Icon, color }) => (
+                    <Button key={id} type="button" variant="outline" size="icon-sm"
+                      className={color}
+                      title={title}
+                      aria-label={`${title} ${serialNumber}`}
+                      aria-busy={pending?.serial === serialNumber && pending.action === id}
+                      disabled={!!pending}
+                      onClick={(event) => {
+                        const row = event.currentTarget.closest("li");
+                        if (id === "accept") void openAccept(serialNumber, row);
+                        else void handle(id, serialNumber, row);
+                      }}
+                    >
+                      {pending?.serial === serialNumber && pending.action === id
+                        ? <Spinner aria-hidden="true" />
+                        : <Icon className="size-4" aria-hidden="true" />}
+                    </Button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <TablePagination page={visible} pageSize={pageSize} total={awaitingReview.length} onPageChange={setPage} />
+        </>
+      ) : <p className="border-t border-gray-100 px-5 py-4 text-sm text-gray-500 sm:px-6 dark:border-gray-800 dark:text-gray-400">No records awaiting review.</p>}
+      {editing && <AcceptReviewDialog serial={editing} draft={draft} saving={pending?.action === "accept"}
+        onClose={() => { preview.current++; setEditing(undefined); }}
+        onSave={(contact) => handle("accept", editing, acceptRow.current, contact)}
+      />}
+    </details>
+  );
+}

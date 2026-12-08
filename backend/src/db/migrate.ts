@@ -1,0 +1,14 @@
+import { readFile } from "node:fs/promises";
+import { postgres } from "../services/connections.ts";
+
+try {
+  for (const file of ["auth.sql", "scraper.sql", "notifications.sql"]) {
+    await postgres.query(await readFile(new URL(file, import.meta.url), "utf8"));
+  }
+  console.log("Database schemas are ready.");
+} catch {
+  console.error("Database migration failed. Check database connectivity and schema permissions.");
+  process.exitCode = 1;
+} finally {
+  await postgres.end();
+}

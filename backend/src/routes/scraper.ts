@@ -1,0 +1,207 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Router, type Response } from "express";
+import { postgres, redis } from "../services/connections.ts";
+import { lookupCase } from "../services/tsdr.ts";
+import { cleanText } from "../services/identity.ts";
+import { session } from "./auth.ts";
+
+function fail(res: Response, status: number, message: string, fields?: string[]) {
+  return res.status(status).json({ error: { message, fields } });
+}
+
+export const scraperRouter = Router();
+scraperRouter.use(async (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  const active = await session(req);
+  if (!active) return fail(res, 401, "Please log in.");
+  if (active.role !== "Admin") return fail(res, 403, "Only administrators can access scraping batches and leads.");
+  next();
+});
+
+scraperRouter.get("/batch", async (_req, res) => {
+  const { rows: [batch] } = await postgres.query(
+    `SELECT id, file_name AS "fileName", state, total, matched, filtered, review, failed,
+     cardinality(pending) AS remaining, (lease_until > now()) IS TRUE AS active,
+     COALESCE(floor(extract(epoch FROM (COALESCE(finished_at,now())-started_at)))::integer,0) AS elapsed
+     FROM tottyn_scraper.batch`,
+  );
+  const { rows: review } = batch ? await postgres.query(
+    `SELECT serial_number AS "serialNumber", reason FROM tottyn_scraper.review
+     WHERE batch_id=$1 ORDER BY serial_number`, [batch.id],
+  ) : { rows: [] };
+  res.json({ batch: batch ?? null, review });
+});
+
+scraperRouter.get("/leads", async (_req, res) => {
+  const { rows } = await postgres.query(
+    `SELECT jsonb_build_object(
+       'serialNumber', serial_number,
+       'correspondentName', details->'correspondentName',
+       'correspondentEmail', details->'correspondentEmail',
+       'correspondentPhone', details->'correspondentPhone',
+       'correspondentAddress', details->'correspondentAddress',
+       'emailProvider', email_provider
+     ) AS details FROM tottyn_scraper.leads ORDER BY added_at, serial_number`,
+  );
+  const { rows: [batch] } = await postgres.query<{ id: string; state: string }>(
+    "SELECT id, state FROM tottyn_scraper.batch",
+  );
+  res.json({ leads: rows.map(({ details }) => details), canFlush: batch ? batch.state === "complete" : rows.length > 0 });
+});
+
+const flushDelayMs = 10000;
+const flushKey = (authorization: string, ticket: string) =>
+  `tottyn:flush:${createHash("sha256").update(authorization).digest("hex")}:${ticket}`;
+
+scraperRouter.post("/flush", async (req, res) => {
+  const { rows: [batch] } = await postgres.query<{ id: string; state: string }>(
+    "SELECT id, state FROM tottyn_scraper.batch",
+  );
+  if (batch && batch.state !== "complete") return fail(res, 409, "Finish the scraping batch before flushing.");
+  const ticket = randomUUID();
+  await redis.set(flushKey(req.get("authorization") ?? "", ticket),
+    JSON.stringify({ batchId: batch?.id ?? null, availableAt: Date.now() + flushDelayMs }), "EX", 120);
+  return res.json({ ticket, waitMs: flushDelayMs });
+});
+
+scraperRouter.delete("/flush", async (req, res) => {
+  const { ticket } = req.body ?? {};
+  if (typeof ticket !== "string" || !/^[a-f0-9-]{36}$/.test(ticket)) {
+    return fail(res, 400, "Open the flush confirmation again.");
+  }
+  const key = flushKey(req.get("authorization") ?? "", ticket);
+  const stored = await redis.get(key);
+  if (!stored) return fail(res, 409, "The flush confirmation expired. Open it again.");
+  const confirmation: { batchId: string | null; availableAt: number } = JSON.parse(stored);
+  if (Date.now() < confirmation.availableAt) return fail(res, 409, "Wait for the confirmation countdown.");
+  if (!(await redis.getdel(key))) return fail(res, 409, "The flush confirmation has already been used.");
+
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE tottyn_scraper.batch, tottyn_scraper.review IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: [batch] } = await client.query<{ id: string; state: string }>(
+      "SELECT id, state FROM tottyn_scraper.batch",
+    );
+    if ((batch && batch.state !== "complete") || (batch?.id ?? null) !== confirmation.batchId) {
+      await client.query("ROLLBACK");
+      return fail(res, 409, "The scraping batch changed. Reopen the confirmation when scraping is complete.");
+    }
+    await client.query("DELETE FROM tottyn_scraper.review");
+    await client.query("DELETE FROM tottyn_scraper.leads");
+    await client.query("DELETE FROM tottyn_scraper.batch");
+    await client.query("COMMIT");
+    return res.sendStatus(204);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+});
+
+scraperRouter.patch("/review", async (req, res) => {
+  const { batchId, serialNumber, action } = req.body ?? {};
+  if (typeof batchId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(batchId)
+      || typeof serialNumber !== "string" || !/^\d{8}$/.test(serialNumber)
+      || (action !== "accept" && action !== "reject" && action !== "retry" && action !== "preview")) {
+    return fail(res, 400, "Invalid review action.");
+  }
+  const keys = [batchId, serialNumber];
+  const existing = await postgres.query(
+    "SELECT 1 FROM tottyn_scraper.review WHERE batch_id=$1 AND serial_number=$2", keys,
+  );
+  if (!existing.rowCount) return fail(res, 409, "This record is no longer awaiting review.");
+
+  const result = action === "retry" || action === "preview" ? await lookupCase(redis, serialNumber) : null;
+  if (result?.state === "retry") {
+    res.set("Retry-After", String(Math.ceil(result.delay / 1000)));
+    return fail(res, result.countAttempt ? 503 : 429, "USPTO lookup is temporarily unavailable. Try again shortly.");
+  }
+  if (action === "preview") {
+    return res.json(result?.state === "matched" ? result.lead : result?.state === "review" ? result.draft ?? {} : {});
+  }
+
+  if (action === "retry" && result) {
+    const reason = result.state === "matched" ? "Verified owner contact. Ready to accept."
+      : result.state === "filtered" ? "An attorney is listed for this case."
+      : result.reason;
+    const updated = await postgres.query(
+      "UPDATE tottyn_scraper.review SET reason=$3 WHERE batch_id=$1 AND serial_number=$2", [...keys, reason],
+    );
+    return updated.rowCount ? res.json({ reason }) : fail(res, 409, "This record is no longer awaiting review.");
+  }
+
+  let lead = null;
+  if (action === "accept") {
+    const input = req.body.contact ?? {};
+    const correspondentName = cleanText(input.correspondentName, 200);
+    const correspondentEmail = cleanText(input.correspondentEmail, 254).toLowerCase();
+    const correspondentPhone = cleanText(input.correspondentPhone, 50);
+    const correspondentAddress = cleanText(input.correspondentAddress, 1000);
+    const fields = [];
+    if (!correspondentName) fields.push("correspondentName");
+    if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(correspondentEmail)) fields.push("correspondentEmail");
+    if (input.correspondentPhone && !correspondentPhone) fields.push("correspondentPhone");
+    if (input.correspondentAddress && !correspondentAddress) fields.push("correspondentAddress");
+    if (fields.length) {
+      return fail(res, 422, "Check the highlighted contact fields. A name and one valid email are required.", fields);
+    }
+    lead = { serialNumber, correspondentName, correspondentEmail, correspondentPhone: correspondentPhone || null, correspondentAddress };
+  }
+  const resolved = await postgres.query(
+    `WITH removed AS (
+       DELETE FROM tottyn_scraper.review WHERE batch_id=$1 AND serial_number=$2 RETURNING serial_number
+     ), saved AS (
+       INSERT INTO tottyn_scraper.leads(serial_number,details)
+       SELECT serial_number,$3::jsonb FROM removed WHERE $3::jsonb IS NOT NULL
+       ON CONFLICT (serial_number) DO UPDATE SET details=excluded.details
+     ) SELECT serial_number FROM removed`, [...keys, lead],
+  );
+  return resolved.rowCount ? res.sendStatus(204) : fail(res, 409, "This record is no longer awaiting review.");
+});
+
+scraperRouter.post("/batch", async (req, res) => {
+  const { fileName, serials } = req.body ?? {};
+  if (typeof fileName !== "string" || fileName.length > 255 || !/\.xlsx$/i.test(fileName)
+      || !Array.isArray(serials) || serials.length < 1 || serials.length > 500
+      || !serials.every((serial: unknown) => typeof serial === "string" && /^\d{8}$/.test(serial))) {
+    return fail(res, 400, "Choose an .xlsx workbook with 1–500 eight-digit serial numbers.");
+  }
+  const pending = [...new Set(serials)];
+  const { rowCount } = await postgres.query(
+    `WITH replaced AS (
+       INSERT INTO tottyn_scraper.batch AS b(id,file_name,state,pending,total)
+       VALUES ($1,$2,'ready',$3,$4)
+       ON CONFLICT (singleton) DO UPDATE SET id=excluded.id,file_name=excluded.file_name,state='ready',
+         pending=excluded.pending,total=excluded.total,matched=0,filtered=0,review=0,failed=0,
+         attempts=0,created_at=now(),started_at=NULL,finished_at=NULL,available_at=now(),lease=NULL,lease_until=NULL
+       WHERE b.state IN ('ready','complete') RETURNING id
+     ), cleanup AS (
+       DELETE FROM tottyn_scraper.review r USING replaced WHERE r.batch_id<>replaced.id
+     ) SELECT id FROM replaced`, [randomUUID(), fileName, pending, pending.length],
+  );
+  return rowCount ? res.sendStatus(204) : fail(res, 409, "Finish the current batch before uploading another file.");
+});
+
+scraperRouter.patch("/batch", async (req, res) => {
+  const { id, action } = req.body ?? {};
+  const transitions = { start: ["ready", "running"], stop: ["running", "stopped"], resume: ["stopped", "running"] } as const;
+  if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+      || typeof action !== "string" || !Object.hasOwn(transitions, action)) {
+    return fail(res, 400, "Invalid batch action.");
+  }
+  const [previous, next] = transitions[action as keyof typeof transitions];
+  const { rowCount } = await postgres.query(
+    `UPDATE tottyn_scraper.batch SET state=$3, started_at=COALESCE(started_at,now())
+     WHERE id=$1 AND state=$2`, [id, previous, next],
+  );
+  return rowCount ? res.sendStatus(204) : fail(res, 409, "The batch changed. Try again.");
+});
+
+scraperRouter.delete("/batch", async (req, res) => {
+  const { rowCount } = await postgres.query(
+    "DELETE FROM tottyn_scraper.batch WHERE id::text=$1 AND state='ready'", [req.body?.id ?? ""],
+  );
+  return rowCount ? res.sendStatus(204) : fail(res, 409, "Only a ready batch can be removed.");
+});

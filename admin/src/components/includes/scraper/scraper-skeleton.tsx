@@ -1,0 +1,31 @@
+import ComponentCard from "@/components/common/component-card";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+
+export default function ScraperSkeleton() {
+  return (
+    <div className="space-y-6" role="status" aria-label="Loading scraper">
+      <ComponentCard title="Upload Files" variant="seamless">
+        <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900">
+          <Skeleton className="size-11 rounded-xl" />
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-10 w-28" />
+        </div>
+      </ComponentCard>
+      <ComponentCard title="Scraping" variant="metric" action={<Skeleton className="h-10 w-36" />}>
+        <div className="grid items-center gap-8 xl:grid-cols-2">
+          <Skeleton className="h-60 w-full rounded-xl" />
+          <Skeleton className="mx-auto aspect-square w-full max-w-60 rounded-full border-32 border-gray-200 bg-transparent dark:border-gray-800 dark:bg-transparent" />
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {Array.from({ length: 6 }, (_, index) => (
+            <Card key={index} variant="stat" size="sm">
+              <Skeleton className="h-5 w-24 max-w-full" />
+              <Skeleton className="h-8 w-10" />
+            </Card>
+          ))}
+        </div>
+      </ComponentCard>
+    </div>
+  );
+}
