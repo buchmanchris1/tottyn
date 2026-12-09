@@ -8,7 +8,7 @@ const headers = { "Cache-Control": "no-store" };
 async function handle(request: NextRequest, { params }: { params: Promise<{ resource: string }> }) {
   const { resource } = await params;
   const read = request.method === "GET";
-  if (resource !== "batch" && !(resource === "leads" && read)
+  if (resource !== "batch" && !(resource === "leads" && (read || request.method === "POST"))
       && !(resource === "flush" && ["POST", "DELETE"].includes(request.method))
       && !(resource === "review" && request.method === "PATCH")) {
     return new NextResponse(null, { status: 404, headers });
@@ -25,7 +25,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ reso
   const upstream = (body?: ReadableStream) => fetch(url, {
     method: request.method, body, cache: "no-store", redirect: "error",
     ...(body && { duplex: "half" as const }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(resource === "review" ? 18000 : 8000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(resource === "review" ? 18000 : resource === "leads" && request.method === "POST" ? 20000 : 8000)]),
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
   });
 

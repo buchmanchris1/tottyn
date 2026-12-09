@@ -27,6 +27,12 @@ import { useScraperFeed } from "@/utils/scraper-client";
 import LeadsSkeleton from "./leads-skeleton";
 import type { Lead } from "./types";
 import ResetScraperButton from "@/components/common/reset-scraper-button";
+import ConfirmationDialog from "@/components/common/confirmation-dialog";
+import { scraperRequest } from "@/utils/scraper-client";
+import { readLeadRows, type ImportedLead } from "@/components/includes/scraper/workbook";
+import toast from "react-hot-toast";
+import { useRef } from "react";
+import { Spinner } from "@/components/ui/spinner";
 
 const features = tableFeatures({});
 const pageSize = 10;
@@ -83,6 +89,41 @@ export default function LeadsPool() {
   });
   const rows = table.getRowModel().rows;
   const [page, setPage] = useState(0);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const [importDraft, setImportDraft] = useState<{ fileName: string; leads: ImportedLead[] }>();
+  const [uploading, setUploading] = useState(false);
+
+  async function selectWorkbook(file?: File) {
+    if (!file) return;
+    setUploading(true);
+    try {
+      if (!/\.xlsx$/i.test(file.name)) throw new Error("Choose an .xlsx workbook.");
+      const imported = await readLeadRows(file);
+      setImportDraft({ fileName: file.name, leads: imported });
+    } catch (failure) {
+      toast.error(failure instanceof Error ? failure.message : "Could not read this workbook.");
+    } finally {
+      setUploading(false);
+      if (uploadInput.current) uploadInput.current.value = "";
+    }
+  }
+
+  async function confirmImport() {
+    if (!importDraft) return;
+    setUploading(true);
+    try {
+      const result = await scraperRequest<{ added: number }>("leads", "POST", { leads: importDraft.leads });
+      toast.success(`${result.added} ${result.added === 1 ? "lead" : "leads"} added to the pool.`);
+      setImportDraft(undefined);
+      setProvider("all");
+      setPage(0);
+      reconnect();
+    } catch (failure) {
+      toast.error((failure as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const pageRows = rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
@@ -104,6 +145,13 @@ export default function LeadsPool() {
       }
       variant="seamless"
       action={<div className="flex flex-wrap items-center gap-3">
+        <input ref={uploadInput} type="file" accept=".xlsx" className="hidden" aria-label="Choose Excel workbook"
+          onChange={(event) => void selectWorkbook(event.currentTarget.files?.[0])} />
+        <Button type="button" variant="outline" disabled={uploading} className="relative w-22 shrink-0" aria-busy={uploading}
+          onClick={() => uploadInput.current?.click()}>
+          <span className={uploading ? "invisible" : undefined}>Upload</span>
+          {uploading && <Spinner className="absolute" aria-hidden="true" />}
+        </Button>
         <Select value={provider} onValueChange={(value) => {
           if (value) { setProvider(value); setPage(0); }
         }}>
@@ -119,7 +167,7 @@ export default function LeadsPool() {
             ))}
           </SelectContent>
         </Select>
-        <ResetScraperButton scope="leads" allowed={data.canFlush}
+        <ResetScraperButton scope="leads" allowed={!unavailable}
           onReset={() => { setProvider("all"); setPage(0); reconnect(); }} />
       </div>}
     >
@@ -174,11 +222,9 @@ export default function LeadsPool() {
                     </TableCell>
                   ))}
                   <TableCell className="px-4 py-2 text-end sm:px-6 xl:px-3">
-                    <Button nativeButton={false} variant="outline" size="sm" render={
+                    {lead.source !== "excel_upload" && <Button nativeButton={false} variant="outline" size="sm" render={
                       <a href={tsdrCaseUrl(lead.serialNumber)} target="_blank" rel="noopener noreferrer" />
-                    }>
-                      View Details
-                    </Button>
+                    }>View Details</Button>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -212,6 +258,10 @@ export default function LeadsPool() {
       </div>
     </ComponentCard>
       )}
+      <ConfirmationDialog open={!!importDraft} onOpenChange={(open) => { if (!open && !uploading) setImportDraft(undefined); }}
+        title="Add leads to the pool?"
+        description={importDraft ? `Add ${importDraft.leads.length} lead rows from ${importDraft.fileName}? Each row needs a serial number, correspondent name, and at least one valid email. Existing serial numbers are left unchanged; the import is all-or-nothing.` : ""}
+        confirmLabel="Add Leads" confirmVariant="default" onConfirm={() => void confirmImport()} pending={uploading} />
     </div>
   );
 }

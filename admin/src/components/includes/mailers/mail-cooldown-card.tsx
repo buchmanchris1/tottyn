@@ -19,6 +19,7 @@ export default function MailCooldownCard({
   remainingSeconds,
 }: MailCooldownCardProps) {
   const { theme } = useTheme();
+  const disabled = remainingSeconds <= 0;
   const options: ApexOptions = {
     chart: {
       fontFamily: "Outfit, sans-serif",
@@ -64,10 +65,10 @@ export default function MailCooldownCard({
           />
         </div>
         <div className="absolute inset-x-0 bottom-2.5 flex flex-col items-center gap-2">
-          <p className="text-heading-five font-semibold text-gray-800 tabular-nums sm:text-heading-four dark:text-white/90">
+          <p className={`text-heading-five font-semibold tabular-nums sm:text-heading-four ${disabled ? "text-gray-400 dark:text-gray-500" : "text-gray-800 dark:text-white/90"}`}>
             {remainingSeconds}s
           </p>
-          <p className="text-sm text-gray-500 sm:text-base dark:text-gray-400">
+          <p className={`text-sm sm:text-base ${disabled ? "text-gray-400 dark:text-gray-500" : "text-gray-500 dark:text-gray-400"}`}>
             Remaining
           </p>
         </div>

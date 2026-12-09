@@ -3,11 +3,10 @@
 import FormDialogContent from "@/components/common/form-dialog-content";
 import { AuthRequestError, authRequest } from "@/utils/auth-client";
 import { shakeInvalidInputs } from "@/utils/shake-invalid-inputs";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
-import toast from "react-hot-toast";
 import { useForm } from "react-hook-form";
 import { PersonalInfo } from "../types";
 import PersonalDetailsFields from "./personal-details-fields";
@@ -27,6 +26,7 @@ export default function EditPersonalInfoDialog({
   onSave,
 }: EditPersonalInfoDialogProps) {
   const formRef = useRef<HTMLFormElement>(null);
+  const [formError, setFormError] = useState("");
   const {
     register,
     setError,
@@ -47,14 +47,16 @@ export default function EditPersonalInfoDialog({
       onSave(await authRequest<PersonalInfo>("profile", "PATCH", formData));
       onOpenChange(false);
     } catch (error) {
-      toast.error((error as Error).message);
       if (error instanceof AuthRequestError && error.fields.length) {
         const inputs = Array.from(formRef.current?.querySelectorAll("input") ?? []);
         const rejectedInputs = inputs.filter(({ name }) => error.fields.includes(name));
         for (const { name } of rejectedInputs) {
-          setError(name as keyof PersonalInfoFormData, { type: "server" });
+          setError(name as keyof PersonalInfoFormData, { type: "server", message: error.message });
         }
         shakeInvalidInputs(rejectedInputs);
+        setFormError("");
+      } else {
+        setFormError((error as Error).message);
       }
     }
   };
@@ -68,13 +70,17 @@ export default function EditPersonalInfoDialog({
         <form
           ref={formRef}
           onChange={({ target }) => {
-            if (target instanceof HTMLInputElement) clearErrors(target.name as keyof PersonalInfoFormData);
+            if (target instanceof HTMLInputElement) {
+              clearErrors(target.name as keyof PersonalInfoFormData);
+              setFormError("");
+            }
           }}
           onSubmit={handleSubmit(onSubmit)}
           className="mt-4 space-y-6"
           noValidate
         >
           <PersonalDetailsFields register={register} errors={errors} />
+          {formError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{formError}</p>}
 
           <DialogFooter variant="form">
             <Button

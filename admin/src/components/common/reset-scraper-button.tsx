@@ -48,7 +48,7 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
       await scraperRequest("flush", "DELETE", { ticket: confirmation.ticket });
       window.dispatchEvent(new Event(scraperNotificationsChanged));
       onReset();
-      toast.success("Batch reset.");
+      toast.success(scope === "leads" ? "Lead pool and mailer runs reset." : "Scraper batch reset.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not reset the batch.");
     } finally {
@@ -67,8 +67,10 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
       {confirmation && <ConfirmationDialog
         open
         onOpenChange={(open) => { if (!open) setConfirmation(undefined); }}
-        title="Reset the scraper batch?"
-        description="This deletes the scraper batch, all leads in the pool, pending reviews, and scraper notifications."
+        title={scope === "leads" ? "Reset the lead pool?" : "Reset scraper data?"}
+        description={scope === "leads"
+          ? "This clears the lead pool, scraper batch and reviews, bulk mail run data, and scraper and BMailer notifications."
+          : "This clears the scraper batch, its pending reviews, and scraper notifications. Leads in the pool are kept."}
         confirmLabel={seconds ? `Reset (${seconds}s)` : "Reset"}
         confirmVariant="destructive"
         confirmDisabled={!allowed || seconds > 0}

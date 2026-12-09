@@ -1,0 +1,197 @@
+import { createHash, randomUUID } from "node:crypto";
+import { Router, type Response } from "express";
+import { postgres, redis } from "../services/connections.ts";
+import { mailboxKey } from "../services/mailboxes.ts";
+import { session } from "./auth.ts";
+
+export const bulkMailRouter = Router();
+const fail = (res: Response, status: number, message: string) => res.status(status).json({ error: { message } });
+const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const resetDelayMs = 10000;
+const resetKey = (authorization: string, ticket: string) =>
+  `tottyn:bmailer-reset:${createHash("sha256").update(authorization).digest("hex")}:${ticket}`;
+
+bulkMailRouter.use(async (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  const active = await session(req);
+  if (!active) return fail(res, 401, "Please log in.");
+  if (active.role !== "Admin") return fail(res, 403, "Only administrators can manage bulk mail.");
+  next();
+});
+
+bulkMailRouter.get("/", async (_req, res) => {
+  const [{ rows: [quota] }, { rows: pool }, { rows: [run] }, { rows: review }] = await Promise.all([
+    postgres.query(`SELECT s.daily_limit * count(a.id)::int AS limit,
+      ((SELECT count(*) FROM tottyn_mail.sends WHERE status='sent' AND created_at>=date_trunc('day',now()))+
+       (SELECT count(*) FROM tottyn_mail.tests WHERE status='passed' AND queued_at>=date_trunc('day',now())))::int AS sent,
+      (SELECT count(*)::int FROM tottyn_mail.sends WHERE status IN ('sending','unknown') AND created_at>=date_trunc('day',now())) AS in_flight,
+      (SELECT count(*)::int FROM tottyn_mail.tests WHERE status IN ('queued','sending') AND queued_at>=date_trunc('day',now())) AS tests,
+      (SELECT count(*)::int FROM tottyn_mail.bulk_recipients WHERE status='queued') AS reserved
+      FROM tottyn_mail.settings s LEFT JOIN tottyn_mail.accounts a ON true GROUP BY s.daily_limit`),
+    postgres.query(`SELECT count(*)::int AS leads, COALESCE(sum(jsonb_array_length(emails)),0)::int AS recipients FROM (
+      SELECT COALESCE(details->'correspondentEmails',CASE WHEN NULLIF(details->>'correspondentEmail','') IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(details->>'correspondentEmail') END) emails
+      FROM tottyn_scraper.leads) x`),
+    postgres.query(`SELECT id,mode,status,target,sent_count AS sent,failed_count AS failed,campaigns,started_at AS "startedAt",
+      (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='queued') AS remaining,
+      (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='review') AS "needsReview"
+      FROM tottyn_mail.bulk_runs ORDER BY (status IN ('running','paused')) DESC,started_at DESC LIMIT 1`),
+    postgres.query(`SELECT id,run_id AS "runId",lead_serial_number AS "serialNumber",recipient,campaign_index AS "campaignIndex",message,
+      (SELECT details->>'correspondentName' FROM tottyn_scraper.leads l WHERE l.serial_number=lead_serial_number) AS "correspondentName"
+      FROM tottyn_mail.bulk_recipients WHERE status='review' ORDER BY created_at DESC LIMIT 100`),
+  ]);
+  const used = quota.sent + quota.in_flight + quota.tests + quota.reserved;
+  res.json({ pool: pool[0], quota: { sent: quota.sent, limit: quota.limit, remaining: Math.max(0, quota.limit-used) }, run: run ?? null, review });
+});
+
+bulkMailRouter.post("/reset", async (req, res) => {
+  const { rows: [run] } = await postgres.query<{ id: string; status: string }>(
+    "SELECT id,status FROM tottyn_mail.bulk_runs ORDER BY (status IN ('running','paused')) DESC,started_at DESC LIMIT 1",
+  );
+  if (!run || !["paused", "completed"].includes(run.status)) return fail(res, 409, "Pause the bulk run before resetting it.");
+  const ticket = randomUUID();
+  await redis.set(resetKey(req.get("authorization") ?? "", ticket),
+    JSON.stringify({ runId: run.id, availableAt: Date.now() + resetDelayMs }), "EX", 120);
+  return res.json({ ticket, waitMs: resetDelayMs });
+});
+
+bulkMailRouter.delete("/reset", async (req, res) => {
+  const { ticket } = req.body ?? {};
+  if (typeof ticket !== "string" || !uuid.test(ticket)) return fail(res, 400, "Open the reset confirmation again.");
+  const key = resetKey(req.get("authorization") ?? "", ticket);
+  const stored = await redis.get(key);
+  if (!stored) return fail(res, 409, "The reset confirmation expired. Open it again.");
+  const confirmation: { runId: string; availableAt: number } = JSON.parse(stored);
+  if (Date.now() < confirmation.availableAt) return fail(res, 409, "Wait for the confirmation countdown.");
+  if (!(await redis.getdel(key))) return fail(res, 409, "The reset confirmation has already been used.");
+
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE tottyn_mail.bulk_runs, tottyn_mail.bulk_recipients IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: [run] } = await client.query<{ id: string; status: string }>(
+      "SELECT id,status FROM tottyn_mail.bulk_runs ORDER BY (status IN ('running','paused')) DESC,started_at DESC LIMIT 1 FOR UPDATE",
+    );
+    if (!run || run.id !== confirmation.runId || !["paused", "completed"].includes(run.status)) {
+      await client.query("ROLLBACK");
+      return fail(res, 409, "The bulk run changed. Pause it before resetting.");
+    }
+    await client.query("DELETE FROM tottyn_mail.bulk_runs");
+    await client.query("DELETE FROM tottyn_notifications.items WHERE event_key LIKE 'bmailer:%'");
+    await client.query("COMMIT");
+    return res.sendStatus(204);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+});
+
+bulkMailRouter.post("/run", async (req, res) => {
+  if (!mailboxKey()) return fail(res,503,"Mailbox sending is unavailable. Configure SMTP encryption in the backend.");
+  const input = req.body ?? {};
+  const mode = input.mode;
+  const campaigns = input.campaigns;
+  if (!["single", "multiple"].includes(mode) || !Array.isArray(campaigns) || campaigns.length < (mode === "multiple" ? 2 : 1) || campaigns.length > 20) return fail(res, 422, "Choose valid campaign settings.");
+  if (campaigns.some((c: any) => !c || ![c.profile,c.template,c.senderName,c.subject].every((id:unknown)=>typeof id==="string"&&uuid.test(id)))) return fail(res, 422, "Complete each campaign's profile, template, sender name, and subject.");
+  if (mode === "multiple" && campaigns.some((c:any,i:number)=>c.remaining&&i!==campaigns.length-1)) return fail(res,422,"Only the last campaign can use the remaining recipient emails.");
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [settings] } = await client.query(`SELECT daily_limit FROM tottyn_mail.settings FOR UPDATE`);
+    const { rows: [active] } = await client.query("SELECT EXISTS(SELECT 1 FROM tottyn_mail.bulk_runs WHERE status IN ('running','paused')) active");
+    if (active.active) { await client.query("ROLLBACK"); return fail(res, 409, "A bulk campaign is already active."); }
+    const { rows: [pendingReset] } = await client.query("SELECT EXISTS(SELECT 1 FROM tottyn_mail.bulk_runs WHERE status='completed') pending");
+    if (pendingReset.pending) { await client.query("ROLLBACK"); return fail(res, 409, "Reset the completed bulk run before starting another."); }
+    const { rows: accountRows } = await client.query(`SELECT a.id,
+      (SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown'))::int used,
+      (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND t.status IN ('queued','sending','passed'))::int test_used,
+      (SELECT count(*) FROM tottyn_mail.bulk_recipients r WHERE r.account_id=a.id AND r.status='queued')::int reserved
+      FROM tottyn_mail.accounts a ORDER BY a.last_selected_at NULLS FIRST,id FOR UPDATE`);
+    if (!accountRows.length) { await client.query("ROLLBACK"); return fail(res, 409, "Add and test an SMTP mailbox before starting a campaign."); }
+    const { rows: leads } = await client.query(`SELECT serial_number,details,COALESCE(details->'correspondentEmails',CASE WHEN NULLIF(details->>'correspondentEmail','') IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(details->>'correspondentEmail') END) AS emails FROM tottyn_scraper.leads ORDER BY added_at,serial_number FOR UPDATE`);
+    const recipients = leads.flatMap((lead: any) => [...new Set((lead.emails as unknown[]).filter((e): e is string => typeof e === 'string' && emailPattern.test(e.trim())).map((e: string) => e.trim().toLowerCase()))].map((email: string) => ({ lead, email })));
+    const planned = mode === "multiple"
+      ? campaigns.reduce((sum:number,c:any)=>sum+(c.remaining?0:Number(c.target)||0),0) + (campaigns.at(-1)?.remaining ? Math.max(0,recipients.length-campaigns.slice(0,-1).reduce((sum:number,c:any)=>sum+(Number(c.target)||0),0)) : 0)
+      : input.scope === "custom" ? input.target : recipients.length;
+    const requested = planned;
+    if (!Number.isSafeInteger(requested) || requested < 1 || requested > recipients.length) { await client.query("ROLLBACK"); return fail(res, 422, `Requested count must be between 1 and ${recipients.length} available recipient emails.`); }
+    const remaining = Math.max(0, accountRows.reduce((sum:any, account:any) => sum + Math.max(0,settings.daily_limit-account.used-account.test_used-account.reserved),0));
+    const target = Math.min(requested, remaining);
+    if (!target) { await client.query("ROLLBACK"); return fail(res, 409, "The shared mailbox daily quota is full."); }
+    const plan = recipients.slice(0, target);
+    const campaignPlan = campaigns.map((c: any, i: number) => ({ profile: c.profile, template: c.template, senderName: c.senderName, subject: c.subject, target: c.remaining ? Math.max(0,target-campaigns.slice(0,i).reduce((s:number,p:any)=>s+(Number(p.target)||0),0)) : Number(c.target) }));
+    if (mode === "multiple" && campaignPlan.some((c: any) => !Number.isSafeInteger(c.target) || c.target < 1) ) { await client.query("ROLLBACK"); return fail(res, 422, "Enter a valid email count for every campaign."); }
+    const campaignSettings = [];
+    for (const c of campaignPlan) {
+      const [profileResult,templateResult,subjectResult,senderResult] = await Promise.all([
+        client.query("SELECT id FROM tottyn_mail.profiles WHERE id=$1",[c.profile]),
+        client.query("SELECT content FROM tottyn_mail.profile_options WHERE id=$1 AND kind='templates'",[c.template]),
+        client.query("SELECT content FROM tottyn_mail.profile_options WHERE id=$1 AND kind='subjects'",[c.subject]),
+        client.query("SELECT name FROM tottyn_mail.profile_options WHERE id=$1 AND kind='sender-names'",[c.senderName]),
+      ]);
+      if (!profileResult.rows[0]||!templateResult.rows[0]||!subjectResult.rows[0]||!senderResult.rows[0]) { await client.query("ROLLBACK"); return fail(res,422,"A selected campaign option is no longer available."); }
+      campaignSettings.push({template:templateResult.rows[0],subject:subjectResult.rows[0],sender:senderResult.rows[0]});
+    }
+    const runId = randomUUID();
+    await client.query("INSERT INTO tottyn_mail.bulk_runs(id,mode,target,campaigns) VALUES($1,$2,$3,$4)", [runId, mode, target, JSON.stringify(campaignPlan)]);
+    let campaignIndex = 0, campaignUsed = 0, accountCursor = 0;
+    const accountSlots = accountRows.map((account:any) => Math.max(0,settings.daily_limit-account.used-account.test_used-account.reserved));
+    for (let i=0;i<plan.length;i++) {
+      if (mode === "multiple") {
+        while (campaignIndex < campaignPlan.length-1 && campaignUsed >= campaignPlan[campaignIndex].target) { campaignIndex++; campaignUsed=0; }
+      }
+      const config = campaignPlan[campaignIndex];
+      const {template,subject,sender} = campaignSettings[campaignIndex];
+      const lead = plan[i].lead, email = plan[i].email;
+      const values: Record<string,string> = { serialNo: lead.serial_number, serialNumber: lead.serial_number, correspondentName: lead.details.correspondentName ?? "", correspondentEmail: email, correspondentPhone: lead.details.correspondentPhone ?? "", correspondentAddress: lead.details.correspondentAddress ?? "" };
+      const render = (text: string, defs: any[], html=false) => text.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_:string,key:string) => {
+        if (!defs.some((d:any)=>d.key===key) && !Object.hasOwn(values,key)) throw new Error(`Template field ${key} is not available.`);
+        const value=values[key]; if (value===undefined) throw new Error(`Template field ${key} is not available.`);
+        return html ? value.replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]!)) : value.replace(/[\r\n\u0000-\u001f\u007f]+/g," ");
+      });
+      let body:string, subj:string;
+      try { body=render(template.content.body,template.content.fields??[],true); subj=render(subject.content.subject,subject.content.fields??[]); }
+      catch (error) { await client.query("ROLLBACK"); return fail(res,422,error instanceof Error?error.message:"Template rendering failed."); }
+      if (!subj.trim() || subj.length>78 || body.length>40000) { await client.query("ROLLBACK"); return fail(res,422,"A completed subject or email body exceeds its allowed length."); }
+      let accountIndex = accountSlots.findIndex((slots:number,index:number) => index >= accountCursor && slots > 0);
+      if (accountIndex < 0) accountIndex = accountSlots.findIndex((slots:number) => slots > 0);
+      if (accountIndex < 0) { await client.query("ROLLBACK"); return fail(res,409,"A mailbox daily quota has filled while preparing this campaign."); }
+      const account = accountRows[accountIndex]; accountSlots[accountIndex]--;
+      accountCursor = (accountIndex + 1) % accountRows.length;
+      await client.query(`INSERT INTO tottyn_mail.bulk_recipients(run_id,lead_serial_number,account_id,recipient,campaign_index,sender_name,subject,body) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[runId,lead.serial_number,account.id,email,campaignIndex,sender.name,subj,body]);
+      campaignUsed++;
+    }
+    await client.query("INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href,metrics) VALUES($1,'info',$2,$3,'/bmailers/mailbox',$4)",[ `bmailer:${runId}:started`,"Bulk email started",`${target} emails are being sent from the lead pool.`,JSON.stringify({target}) ]);
+    await client.query("COMMIT");
+    res.status(202).json({ id: runId, target, capped: target < requested });
+  } catch (error) { await client.query("ROLLBACK"); throw error; }
+  finally { client.release(); }
+});
+
+bulkMailRouter.patch("/run/:id", async (req,res) => {
+  const { action }=req.body??{};
+  if (!['pause','resume','cancel'].includes(action)) return fail(res,400,"Invalid campaign action.");
+  const state=action==='pause'?'paused':action==='resume'?'running':'cancelled';
+  const {rowCount}=await postgres.query(`UPDATE tottyn_mail.bulk_runs SET status=$2, finished_at=CASE WHEN $2='cancelled' THEN now() ELSE finished_at END WHERE id=$1 AND status IN ('running','paused')`,[req.params.id,state]);
+  if (!rowCount) return fail(res,409,"The campaign is no longer active.");
+  if (action==='cancel') await postgres.query("UPDATE tottyn_mail.bulk_recipients SET status='cancelled' WHERE run_id=$1 AND status='queued'",[req.params.id]);
+  const verb=action==='pause'?'paused':action==='resume'?'resumed':'cancelled';
+  await postgres.query(`INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href) VALUES($1,'info',$2,$3,'/bmailers/mailbox') ON CONFLICT(event_key) DO NOTHING`,[`bmailer:${req.params.id}:${action}:${Date.now()}`,`Campaign ${verb}`,`Bulk email campaign ${verb}.`]);
+  res.sendStatus(204);
+});
+
+bulkMailRouter.post("/review/:id/retry", async(req,res)=>{
+  const {rowCount}=await postgres.query("UPDATE tottyn_mail.bulk_recipients SET status='queued',message=NULL,next_attempt_at=now() WHERE id=$1 AND status='review'",[req.params.id]);
+  if (!rowCount) return fail(res,409,"This email is no longer available to retry.");
+  await postgres.query(`UPDATE tottyn_mail.bulk_runs SET status='running',finished_at=NULL WHERE id=(SELECT run_id FROM tottyn_mail.bulk_recipients WHERE id=$1) AND status='completed'`,[req.params.id]);
+  return res.sendStatus(202);
+});
+bulkMailRouter.delete("/review/:id", async(req,res)=>{
+  const {rowCount}=await postgres.query(`WITH target AS (SELECT lead_serial_number FROM tottyn_mail.bulk_recipients WHERE id=$1 AND status='review')
+    DELETE FROM tottyn_scraper.leads l USING target WHERE l.serial_number=target.lead_serial_number`,[req.params.id]);
+  if (!rowCount) return fail(res,409,"This lead is no longer available.");
+  await postgres.query(`UPDATE tottyn_mail.bulk_recipients SET status='cancelled' WHERE lead_serial_number=(SELECT lead_serial_number FROM tottyn_mail.bulk_recipients WHERE id=$1) AND status IN ('queued','review')`,[req.params.id]);
+  res.sendStatus(204);
+});

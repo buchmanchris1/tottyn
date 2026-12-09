@@ -6,6 +6,7 @@ import { log } from "./utils/logger.ts";
 import { mailboxKey, runMailboxQueue } from "./services/mailboxes.ts";
 import { runScraper } from "./services/scraper-worker.ts";
 import { runMobilePush } from "./services/mobile-push-worker.ts";
+import { runBulkMailQueue } from "./services/bulk-mail-worker.ts";
 
 let server: Server | undefined;
 let stopping = false;
@@ -56,13 +57,13 @@ try {
   }
   if (!stopping) {
     stage = "http";
-    server = createServer({ requestTimeout: 30000, headersTimeout: 10000, keepAliveTimeout: 5000 }, createApp(redis));
+    server = createServer({ requestTimeout: 60000, headersTimeout: 10000, keepAliveTimeout: 5000 }, createApp(redis));
     server.once("error", (error) => {
       log("error", "http_server_error", { code: error instanceof Error && "code" in error ? error.code : undefined });
       stop("http_server_error", 1);
     });
     server.listen(env.port, () => {
-      const workers = [runScraper(redis, workerAbort.signal)];
+      const workers = [runScraper(redis, workerAbort.signal), runBulkMailQueue(workerAbort.signal)];
       if (mailboxKey()) workers.push(runMailboxQueue(workerAbort.signal));
       if (process.env.MOBILE_PUSH_ENABLED === "1") workers.push(runMobilePush(workerAbort.signal));
       worker = Promise.all(workers).then(() => undefined);

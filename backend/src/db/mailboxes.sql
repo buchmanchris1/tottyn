@@ -6,6 +6,17 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.settings (
   cooldown_min integer NOT NULL DEFAULT 30 CHECK (cooldown_min BETWEEN 30 AND 90),
   cooldown_max integer NOT NULL DEFAULT 90 CHECK (cooldown_max BETWEEN cooldown_min AND 90)
 );
+ALTER TABLE tottyn_mail.settings ADD COLUMN IF NOT EXISTS next_send_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE tottyn_mail.settings ADD COLUMN IF NOT EXISTS cooldown_seconds integer NOT NULL DEFAULT 0 CHECK (cooldown_seconds BETWEEN 0 AND 90);
+CREATE TABLE IF NOT EXISTS tottyn_mail.schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+DO $cooldown_migration$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM tottyn_mail.schema_migrations WHERE name='send-cooldown-after-delivery-v1') THEN
+    UPDATE tottyn_mail.settings SET next_send_at=now(),cooldown_seconds=0;
+    INSERT INTO tottyn_mail.schema_migrations(name) VALUES ('send-cooldown-after-delivery-v1');
+  END IF;
+END;
+$cooldown_migration$;
 INSERT INTO tottyn_mail.settings DEFAULT VALUES ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS tottyn_mail.accounts (
   id uuid PRIMARY KEY,
@@ -31,4 +42,23 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.tests (
 CREATE INDEX IF NOT EXISTS mailbox_tests_account ON tottyn_mail.tests(account_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS mailbox_test_active ON tottyn_mail.tests(account_id)
   WHERE status IN ('queued','sending');
+ALTER TABLE tottyn_mail.accounts ADD COLUMN IF NOT EXISTS last_selected_at timestamptz;
+ALTER TABLE tottyn_mail.accounts ADD COLUMN IF NOT EXISTS bulk_next_send_at timestamptz NOT NULL DEFAULT now();
+DROP INDEX IF EXISTS tottyn_mail.mailbox_sends_queue;
+CREATE TABLE IF NOT EXISTS tottyn_mail.sends (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  account_id uuid NOT NULL REFERENCES tottyn_mail.accounts(id) ON DELETE CASCADE,
+  recipient text NOT NULL,
+  sender_name text NOT NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  status text NOT NULL DEFAULT 'sending' CHECK (status IN ('queued','sending','sent','failed','unknown')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  started_at timestamptz,
+  sent_at timestamptz,
+  message text
+);
+ALTER TABLE tottyn_mail.sends ALTER COLUMN status SET DEFAULT 'sending';
+CREATE INDEX IF NOT EXISTS mailbox_sends_account_day ON tottyn_mail.sends(account_id, created_at)
+  WHERE status IN ('queued','sending','sent','unknown');
 COMMIT;

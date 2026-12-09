@@ -9,8 +9,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { IoSend as SendIcon } from "react-icons/io5";
-import { useState } from "react";
-import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { shakeInvalidInputs } from "@/utils/shake-invalid-inputs";
 import { Spinner } from "@/components/ui/spinner";
@@ -27,7 +26,10 @@ import { SendEmailSkeleton } from "../mailer-skeleton";
 
 export default function SendEmailForm() {
   const { data, failed, refresh } = useMailProfiles();
-  const [queued, setQueued] = useState(false);
+  const [pendingSend, setPendingSend] = useState(false);
+  const [cooldownRemaining, setCooldownRemaining] = useState(0);
+  const [cooldownLoaded, setCooldownLoaded] = useState(false);
+  const cooldownWasActive = useRef(false);
   const {
     control,
     register,
@@ -54,6 +56,37 @@ export default function SendEmailForm() {
     name: ["template", "senderName", "subject"],
   });
   const fields = data?.templates.find(({ id }) => id === template)?.fields ?? [];
+  const cooldownActive = cooldownRemaining > 0;
+
+  useEffect(() => {
+    let active = true;
+    void mailboxRequest<MailboxData>().then(({ cooldownRemaining: remaining }) => {
+      if (active) {
+        const remainingSeconds = remaining ?? 0;
+        cooldownWasActive.current = remainingSeconds > 0;
+        setCooldownRemaining(remainingSeconds);
+        setCooldownLoaded(true);
+      }
+    }).catch(() => {
+      if (active) setCooldownLoaded(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (cooldownWasActive.current && cooldownRemaining === 0) {
+      setValue("recipient", "", { shouldDirty: true });
+      cooldownWasActive.current = false;
+    }
+  }, [cooldownRemaining, setValue]);
+
+  useEffect(() => {
+    if (!cooldownActive) return;
+    const timer = window.setInterval(() => {
+      setCooldownRemaining((remaining) => Math.max(0, remaining - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownActive]);
 
   function clearTemplateFields() {
     setValue("fields", {});
@@ -76,28 +109,22 @@ export default function SendEmailForm() {
       clearErrors(name);
     }
     clearErrors(["customName", "customSubject"]);
-    setQueued(false);
   }
 
-  async function sendTest(values: ComposeFormData) {
-    if (!data || data.templates.find(({ id }) => id === values.template)?.name !== "Test" ||
-      data["sender-names"].find(({ id }) => id === values.senderName)?.name !== "Test" ||
-      data.subjects.find(({ id }) => id === values.subject)?.name !== "Test") {
-      toast.error("Select the Test profile to send an SMTP test.");
-      return;
-    }
+  async function sendEmail(values: ComposeFormData) {
+    setPendingSend(true);
     try {
-      const { accounts } = await mailboxRequest<MailboxData>();
-      const account = accounts.find(({ email }) => email.toLowerCase() === values.recipient.toLowerCase());
-      if (!account) {
-        toast.error("Enter the address of a configured SMTP mailbox.");
-        return;
-      }
-      await mailboxRequest("/account/" + account.id + "/test", "POST");
-      setQueued(true);
-      toast.success("SMTP test queued.");
+      const result = await mailboxRequest<{
+        status: "sent"; cooldownSeconds: number;
+      }>("/send", "POST", values);
+      cooldownWasActive.current = result.cooldownSeconds > 0;
+      setCooldownRemaining(result.cooldownSeconds);
+      setPendingSend(false);
+      window.dispatchEvent(new CustomEvent("tottyn:mail-sent", { detail: { cooldownSeconds: result.cooldownSeconds } }));
+      toast.success("Email sent successfully.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not queue the SMTP test.");
+      setPendingSend(false);
+      toast.error(error instanceof Error ? error.message : "The email could not be sent.");
     }
   }
 
@@ -109,14 +136,14 @@ export default function SendEmailForm() {
       <form
         className="space-y-6"
         noValidate
-        onChange={() => setQueued(false)}
         onSubmit={(event) => {
           const form = event.currentTarget;
-          void handleSubmit(sendTest, () => {
+          void handleSubmit(sendEmail, () => {
             requestAnimationFrame(() => shakeInvalidInputs(form.querySelectorAll('[aria-invalid="true"]')));
           })(event);
         }}
       >
+        <fieldset disabled={!cooldownLoaded || pendingSend || cooldownRemaining > 0} className="min-w-0 space-y-6 disabled:opacity-70">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
           <ComposeSelect
             control={control}
@@ -146,7 +173,6 @@ export default function SendEmailForm() {
                       : options
                   }
                   onChange={() => {
-                    setQueued(false);
                     if (name === "template") clearTemplateFields();
                     if (name === "subject") clearSubjectFields();
                   }}
@@ -203,16 +229,9 @@ export default function SendEmailForm() {
             </div>
           </section>
         )}
+        </fieldset>
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {queued && (
-            <p
-              role="status"
-              className="text-sm text-gray-500 dark:text-gray-400"
-            >
-              Check the test status in <Link href="/developer/mail-infrastructure" className="text-brand-600 underline dark:text-brand-400">Mail Infrastructure</Link>.
-            </p>
-          )}
-          <Button type="submit" variant="outline" size="lg" className="w-40" disabled={isSubmitting || queued} aria-busy={isSubmitting} aria-label="Send Email">
+          <Button type="submit" variant="outline" size="lg" className="w-40" disabled={!cooldownLoaded || isSubmitting || pendingSend || cooldownRemaining > 0} aria-busy={isSubmitting || pendingSend} aria-label="Send Email">
             {isSubmitting ? <Spinner /> : <><SendIcon aria-hidden />Send Email</>}
           </Button>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PersonalDetailsFieldsProps } from "./types";
 
@@ -25,6 +25,7 @@ export default function PersonalDetailsFields({
             placeholder="Enter first name"
             aria-invalid={errors.firstName ? "true" : undefined}
           />
+          <FieldError errors={[errors.firstName]} />
         </Field>
 
         <Field data-invalid={Boolean(errors.lastName)}>
@@ -37,6 +38,7 @@ export default function PersonalDetailsFields({
             placeholder="Enter last name"
             aria-invalid={errors.lastName ? "true" : undefined}
           />
+          <FieldError errors={[errors.lastName]} />
         </Field>
       </div>
 
@@ -52,6 +54,7 @@ export default function PersonalDetailsFields({
             autoComplete="username"
             placeholder="Enter username"
           />
+          <FieldError errors={[errors.username]} />
         </Field>
 
         <Field data-invalid={Boolean(errors.email)}>
@@ -64,6 +67,7 @@ export default function PersonalDetailsFields({
             placeholder="info@example.com"
             aria-invalid={errors.email ? "true" : undefined}
           />
+          <FieldError errors={[errors.email]} />
         </Field>
 
       </div>

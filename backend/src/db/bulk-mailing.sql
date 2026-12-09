@@ -1,0 +1,47 @@
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS tottyn_mail.bulk_runs (
+  id uuid PRIMARY KEY,
+  mode text NOT NULL CHECK (mode IN ('single','multiple')),
+  status text NOT NULL DEFAULT 'running' CHECK (status IN ('running','paused','completed','cancelled')),
+  target integer NOT NULL CHECK (target > 0),
+  sent_count integer NOT NULL DEFAULT 0 CHECK (sent_count >= 0),
+  failed_count integer NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
+  campaigns jsonb NOT NULL,
+  halfway_notified boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  started_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS bulk_mail_one_active_run
+  ON tottyn_mail.bulk_runs ((true)) WHERE status IN ('running','paused');
+
+CREATE TABLE IF NOT EXISTS tottyn_mail.bulk_recipients (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id uuid NOT NULL REFERENCES tottyn_mail.bulk_runs(id) ON DELETE CASCADE,
+  lead_serial_number text NOT NULL,
+  account_id uuid NOT NULL REFERENCES tottyn_mail.accounts(id) ON DELETE RESTRICT,
+  recipient text NOT NULL,
+  campaign_index integer NOT NULL CHECK (campaign_index >= 0),
+  sender_name text NOT NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sending','sent','review','cancelled')),
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  message text,
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  started_at timestamptz,
+  sent_at timestamptz,
+  lease uuid
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS bulk_mail_recipient_unique
+  ON tottyn_mail.bulk_recipients(run_id, lead_serial_number, lower(recipient));
+CREATE INDEX IF NOT EXISTS bulk_mail_queue_ready
+  ON tottyn_mail.bulk_recipients(next_attempt_at, id) WHERE status='queued';
+CREATE INDEX IF NOT EXISTS bulk_mail_review
+  ON tottyn_mail.bulk_recipients(created_at DESC) WHERE status='review';
+
+COMMIT;

@@ -1,89 +1,45 @@
-"use client";
-
-import ConfirmationDialog from "@/components/common/confirmation-dialog";
+﻿"use client";
+import { useCallback, useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import MailboxQuotaCard from "@/components/common/mailbox-quota-card";
-import { useEffect, useState } from "react";
+import PageUnavailable from "@/components/common/page-unavailable";
 import CampaignProgressCard from "./campaign-progress-card";
-import { availableLeads, quota, type Campaign } from "./data";
-import CampaignDialog from "./modals/campaign-dialog";
+import BmailerReviewList from "./review-list";
+import BmailerResetButton from "./reset-button";
+import BmailerSkeleton from "./bmailer-skeleton";
+import { useMailProfiles } from "@/components/includes/mail-profiles/use-mail-profiles";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogFooter } from "@/components/ui/dialog";
+import FormDialogContent from "@/components/common/form-dialog-content";
+import { shakeInvalidInputs } from "@/utils/shake-invalid-inputs";
+import { Spinner } from "@/components/ui/spinner";
 
-const previewIntervalMs = 850;
-
-export default function MailboxBulkMailer() {
-  const [stage, setStage] = useState<"setup" | "review" | null>(null);
-  const [draft, setDraft] = useState<Campaign>();
-  const [target, setTarget] = useState(200);
-  const [processed, setProcessed] = useState(84);
-  const [running, setRunning] = useState(false);
-  const [hasRun, setHasRun] = useState(false);
-  const [startedAt, setStartedAt] = useState(0);
-  const [elapsed, setElapsed] = useState(
-    Math.floor((84 * previewIntervalMs) / 1000),
-  );
-
-  const failed = hasRun ? Math.floor(processed / 25) : 2;
-  const sent = processed - failed;
-  const batchSize =
-    draft?.scope === "custom" ? Number(draft.emailCount) : availableLeads;
-
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setTimeout(() => {
-      const next = processed + 1;
-      setProcessed(next);
-      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
-      if (next >= target) setRunning(false);
-    }, previewIntervalMs);
-    return () => window.clearTimeout(timer);
-  }, [processed, running, startedAt, target]);
-
-  return (
-    <div className="space-y-6">
-      <MailboxQuotaCard {...quota} showDailyLimit />
-      <CampaignProgressCard
-        target={target}
-        sent={sent}
-        failed={failed}
-        running={running}
-        elapsed={elapsed}
-        onSetup={() => {
-          setDraft(undefined);
-          setStage("setup");
-        }}
-        onStop={() => {
-          setElapsed(Math.floor((Date.now() - startedAt) / 1000));
-          setRunning(false);
-        }}
-      />
-      {stage === "setup" && (
-        <CampaignDialog
-          draft={draft}
-          onClose={() => setStage(null)}
-          onReview={(campaign) => {
-            setDraft(campaign);
-            setStage("review");
-          }}
-        />
-      )}
-      <ConfirmationDialog
-        open={stage === "review"}
-        onOpenChange={(open) => {
-          if (!open) setStage("setup");
-        }}
-        title="Are you sure you want to start bulking?"
-        description={`Proceed with ${draft?.mode === "live" ? "Single Bulking" : "Multiple Bulking"} using the selected settings for ${batchSize} of the leads currently in the pool?`}
-        confirmLabel="Bulk"
-        confirmVariant="default"
-        onConfirm={() => {
-          setTarget(batchSize);
-          setProcessed(0);
-          setStartedAt(Date.now());
-          setElapsed(0);
-          setHasRun(true);
-          setRunning(batchSize > 0);
-          setStage(null);
-        }}
-      />
-    </div>
-  );
+type Config={profile:string;template:string;senderName:string;subject:string;target:string;remaining:boolean};
+type Snapshot={pool:{leads:number;recipients:number};quota:{sent:number;limit:number;remaining:number};run:null|{id:string;mode:"single"|"multiple";status:"running"|"paused"|"completed"|"cancelled";target:number;sent:number;failed:number;startedAt:string;remaining:number;needsReview:number;campaigns:Config[]};review:{id:string;runId:string;serialNumber:string;recipient:string;campaignIndex:number;message:string|null;correspondentName:string|null}[]};
+const empty=():Config=>({profile:"",template:"",senderName:"",subject:"",target:"",remaining:false});
+async function call(path:string,method="GET",body?:unknown){const r=await fetch(`/api/mailboxes/bmailer${path}`,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data?.error?.message??"Bulk mail request failed.");return data;}
+export default function MailboxBulkMailer(){
+ const {data:options,failed:optionsFailed,refresh:refreshOptions}=useMailProfiles(); const [snapshot,setSnapshot]=useState<Snapshot|null>(null); const [unavailable,setUnavailable]=useState(false); const [loading,setLoading]=useState(true); const [mode,setMode]=useState<"single"|"multiple">("single"); const [scope,setScope]=useState<"pool"|"custom">("pool"); const [target,setTarget]=useState(""); const [campaigns,setCampaigns]=useState<Config[]>([empty(),empty()]); const [showSetup,setShowSetup]=useState(false); const [confirm,setConfirm]=useState(false); const [submitting,setSubmitting]=useState(false); const [invalidFields,setInvalidFields]=useState<string[]>([]);
+ const refresh=useCallback(async()=>{try{const data=await call("");setSnapshot(data);setUnavailable(false);}catch{setUnavailable(true);}finally{setLoading(false);}},[]);
+ useEffect(()=>{void refresh();},[refresh]); useEffect(()=>{if(snapshot?.run?.status!=="running")return;const id=window.setInterval(()=>void refresh(),2000);return()=>clearInterval(id);},[snapshot?.run?.status,refresh]);
+ const pool=snapshot?.pool.recipients??0; const requested=mode==="single"?(scope==="pool"?pool:Number(target)||0):campaigns.reduce((s,c)=>s+(c.remaining?0:Number(c.target)||0),0)+(campaigns.at(-1)?.remaining?Math.max(0,pool-campaigns.slice(0,-1).reduce((s,c)=>s+(Number(c.target)||0),0)):0); const actual=Math.min(requested,snapshot?.quota.remaining??0);
+ function update(i:number,key:keyof Config,value:string|boolean){setCampaigns(old=>old.map((c,n)=>n===i?{...c,[key]:value}:c));}
+ function setModeValue(v:"single"|"multiple"){setMode(v);setCampaigns(v==="multiple"?[empty(),empty()]:[empty()]);setScope("pool");setTarget("");}
+  function validate(){if(!snapshot)return "Loading pool status.";if(!pool)return "There are no recipient emails in the lead pool.";if(requested<1||requested>pool)return `Choose a whole number from 1 to ${pool} available recipient emails.`;if(!snapshot.quota.remaining)return "The shared mailbox quota is full.";if(mode==="multiple"&&campaigns.length<2)return "Multiple Bulking needs at least two campaigns.";const visibleCampaigns=mode==="single"?campaigns.slice(0,1):campaigns;if(visibleCampaigns.some(c=>!c.profile||!c.template||!c.senderName||!c.subject))return "Complete all required campaign settings.";if(mode==="multiple"&&campaigns.some((c,i)=>c.remaining&&i!==campaigns.length-1))return "Only the last campaign can use the remaining emails.";return "";}
+  function reviewCampaign(){const visibleCampaigns=mode==="single"?campaigns.slice(0,1):campaigns;const missing=visibleCampaigns.flatMap((c,i)=>(["profile","template","senderName","subject"] as const).filter(key=>!c[key]).map(key=>`${i}-${key}`));setInvalidFields(missing);if(missing.length){toast.error("Complete all required campaign settings.");requestAnimationFrame(()=>shakeInvalidInputs(document.querySelectorAll('[data-bmailer-field][aria-invalid="true"]')));return;}const error=validate();if(error){toast.error(error);return;}setConfirm(true);}
+ async function start(){const error=validate();if(error){toast.error(error);return;}setSubmitting(true);try{const list=mode==="single"?[{...campaigns[0],target:actual}]:campaigns.map(c=>({...c,target:c.remaining?undefined:Number(c.target)}));const result=await call("/run","POST",{mode,scope,target:scope==="custom"?Number(target):undefined,campaigns:list});setShowSetup(false);setConfirm(false);toast.success(result.capped?`Campaign started with ${result.target} emails, limited by today's quota.`:"Campaign started.");await refresh();}catch(e){toast.error(e instanceof Error?e.message:"Could not start campaign.");}finally{setSubmitting(false);}}
+ async function action(a:"pause"|"resume"|"cancel"){if(!snapshot?.run)return;try{await call(`/run/${snapshot.run.id}`,"PATCH",{action:a});toast.success(`Campaign ${a==="pause"?"paused":a==="resume"?"resumed":"cancelled"}.`);await refresh();}catch(e){toast.error(e instanceof Error?e.message:"Campaign action failed.");}}
+ async function reviewAction(id:string,a:"retry"|"delete"){try{await call(`/review/${id}${a==="retry"?"/retry":""}`,a==="retry"?"POST":"DELETE");toast.success(a==="retry"?"Email queued for retry.":"Lead removed from the pool.");await refresh();return true;}catch(e){toast.error(e instanceof Error?e.message:"Review action failed.");return false;}}
+  const active=snapshot?.run; const isActive=active?.status==="running"||active?.status==="paused"; const campaignTargets=active?.campaigns?.map(c=>Number(c.target)||0)??[active?.target??0];
+ if(loading)return <BmailerSkeleton/>;
+ if(unavailable||!snapshot)return <PageUnavailable page="Mailbox BMailer" onRetry={()=>{setLoading(true);void refresh();}}/>;
+  return <div className="space-y-6"><MailboxQuotaCard sent={snapshot.quota.sent} limit={snapshot.quota.limit} showDailyLimit/><CampaignProgressCard target={active?.target??0} campaignType={active ? (active.mode==="multiple"?"existing":"live") : undefined} campaignTargets={active ? campaignTargets : undefined} sent={active?.sent??0} failed={active?.failed??0} needsReview={active?.needsReview??snapshot.review.length} running={active?.status==="running"} paused={active?.status==="paused"} runId={active?.id} startedAt={active?.startedAt} canStart={active?.status!=="completed"} resetAction={<BmailerResetButton allowed={active?.status==="completed"||active?.status==="paused"} onReset={()=>void refresh()}/>} onSetup={()=>setShowSetup(true)} onStop={()=>void action(active?.status==="paused"?"resume":"pause")}/>
+ {snapshot.review.length>0&&<BmailerReviewList records={snapshot.review} onAction={reviewAction}/>}
+  {showSetup&&<Dialog open onOpenChange={open=>{if(!open)setShowSetup(false)}}><FormDialogContent title="Send Bulk Email"><div className="mt-4 space-y-6">{!options&&<div role="status" className="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800">{optionsFailed?<span>Mail settings are unavailable. <button className="font-semibold text-brand-600" onClick={refreshOptions}>Retry loading settings</button></span>:"Loading saved mail settings…"}</div>}<div className="grid gap-3 sm:grid-cols-2"><Card variant="stat"><p>Leads in Pool</p><b className="text-2xl">{snapshot.pool.leads}</b></Card><Card variant="stat"><p>Mailbox Limit Remaining</p><b className="text-2xl">{snapshot.quota.remaining}</b></Card></div><div className="grid gap-4 sm:grid-cols-2"><Field><FieldLabel>Automation Type</FieldLabel><Select items={[{value:"single",label:"Single Bulking"},{value:"multiple",label:"Multiple Bulking"}]} value={mode} onValueChange={v=>v&&setModeValue(v as "single"|"multiple")}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="single">Single Bulking</SelectItem><SelectItem value="multiple">Multiple Bulking</SelectItem></SelectContent></Select></Field>{mode==="single"&&<Field><FieldLabel>Sending Scope</FieldLabel><Select items={[{value:"pool",label:"Entire Lead Pool"},{value:"custom",label:"Custom Email Count"}]} value={scope} onValueChange={v=>v&&setScope(v as "pool"|"custom")}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="pool">Entire Lead Pool</SelectItem><SelectItem value="custom">Custom Email Count</SelectItem></SelectContent></Select></Field>}{mode==="single"&&scope==="custom"&&<Field><FieldLabel>Email Count <span className="text-red-500">*</span></FieldLabel><Input type="number" min={1} max={pool} value={target} onChange={e=>setTarget(e.target.value)}/></Field>}</div><div className="flex items-center justify-between"><h3 className="font-semibold">{mode==="single"?"Email Settings":"Campaign Allocations"}</h3>{mode==="multiple"&&<Button variant="outline" disabled={!options} onClick={()=>setCampaigns(c=>[...c,empty()])}>Add Campaign</Button>}</div>{campaigns.slice(0,mode==="single"?1:undefined).map((c,i)=><Card key={i} className="grid gap-4 sm:grid-cols-2"><h4 className="sm:col-span-2 font-medium">Campaign {i+1}</h4>{mode==="multiple"&&<Field><FieldLabel>Email Count <span className="text-red-500">*</span></FieldLabel><Input type="number" min={1} max={pool} disabled={c.remaining} value={c.target} onChange={e=>update(i,"target",e.target.value)}/></Field>}{([['profile','Profile',options?.profiles??[]],['template','Template',options?.templates??[]],['senderName','Sender Name',options?.['sender-names']??[]],['subject','Subject',options?.subjects??[]]] as const).map(([key,label,items])=><Field key={key} data-invalid={invalidFields.includes(`${i}-${key}`)}><FieldLabel>{label} <span className="text-red-500">*</span></FieldLabel><Select items={items.map(item=>({value:item.id,label:item.name}))} value={c[key]||null} onValueChange={v=>{if(!v)return;update(i,key,v);if(key==='profile'){const p=options?.profiles.find(x=>x.id===v);if(p){update(i,'template',p.template);update(i,'senderName',p.senderName);update(i,'subject',p.subject);}}}}><SelectTrigger data-bmailer-field={key} aria-invalid={invalidFields.includes(`${i}-${key}`)}><SelectValue placeholder="Choose an option"/></SelectTrigger><SelectContent>{items.map(item=><SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></Field>)}{mode==="multiple"&&i===campaigns.length-1&&i>0&&<label className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"><input type="checkbox" checked={c.remaining} onChange={e=>update(i,"remaining",e.target.checked)}/>Send remaining</label>}</Card>)}<DialogFooter variant="form"><Button variant="outline" onClick={()=>setShowSetup(false)}>Cancel</Button><Button disabled={submitting||isActive||!options} onClick={reviewCampaign}>Review Campaign</Button></DialogFooter></div></FormDialogContent></Dialog>}
+ {confirm&&<div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"><div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900"><h2 className="text-lg font-semibold">Are you sure?</h2><p className="text-sm text-gray-500">Do you want to start this campaign?</p><div className="flex justify-end gap-2"><Button variant="outline" size="lg" onClick={()=>setConfirm(false)}>Cancel</Button><Button size="lg" className="relative w-32" aria-busy={submitting} disabled={submitting} onClick={()=>void start()}>{submitting?<Spinner aria-hidden="true" />:"Confirm"}</Button></div></div></div>}
+ </div>;
 }

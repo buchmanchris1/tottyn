@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { createAuthRouter } from "./routes/auth.ts";
 import { mailProfilesRouter } from "./routes/mail-profiles.ts";
 import { mailboxesRouter } from "./routes/mailboxes.ts";
+import { bulkMailRouter } from "./routes/bulk-mail.ts";
 import { scraperRouter } from "./routes/scraper.ts";
 import { notificationsRouter } from "./routes/notifications.ts";
 import { mobileDevicesRouter } from "./routes/mobile-devices.ts";
@@ -25,11 +26,12 @@ export function createApp(redis: Redis) {
   app.use(helmet());
   app.use(cors({ origin: env.corsOrigins, credentials: true }));
   app.use(createRateLimiter(redis));
-  app.use(express.json({ limit: "100kb" }));
+  app.use(express.json({ limit: "2mb" }));
 
   app.use("/api/auth", createAuthRouter(redis));
   app.use("/api/scraper", scraperRouter);
   app.use("/api/mailboxes", mailboxesRouter);
+  app.use("/api/bmailers", bulkMailRouter);
   app.use("/api/mail-profiles", mailProfilesRouter);
   app.use("/api/notifications", notificationsRouter);
   app.use("/api/mobile/registration", createRateLimiter(redis, { name: "mobile-registration", limit: 20 }));

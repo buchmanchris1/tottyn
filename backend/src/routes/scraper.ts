@@ -41,6 +41,7 @@ scraperRouter.get("/leads", async (_req, res) => {
        'correspondentEmails', contact.emails,
        'correspondentPhone', details->'correspondentPhone',
        'correspondentAddress', details->'correspondentAddress',
+       'source', details->'source',
        'emailProvider', email_provider,
        'emailProviders', ARRAY(
          SELECT DISTINCT tottyn_scraper.email_provider_for(email)
@@ -60,12 +61,49 @@ scraperRouter.get("/leads", async (_req, res) => {
   res.json({ leads: rows.map(({ details }) => details), canFlush: batch ? batch.state === "complete" : rows.length > 0 });
 });
 
+scraperRouter.post("/leads", async (req, res) => {
+  const input = req.body?.leads;
+  if (!Array.isArray(input) || input.length < 1 || input.length > 500) return fail(res, 422, "Upload between 1 and 500 lead rows.");
+  const leads: { serialNumber: string; details: Record<string, unknown> }[] = [];
+  const serials = new Set<string>();
+  for (const row of input) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return fail(res, 422, "The workbook contains an invalid row.");
+    const serialNumber = cleanText(row.serialNumber, 100);
+    const correspondentName = cleanText(row.correspondentName, 200);
+    const correspondentPhone = cleanText(row.correspondentPhone, 50);
+    const correspondentAddress = cleanText(row.correspondentAddress, 1000);
+    const rawEmails: unknown[] = Array.isArray(row.correspondentEmails) ? row.correspondentEmails : [];
+    const normalizedEmails = rawEmails
+      .filter((email: unknown): email is string => typeof email === "string")
+      .map((email: string) => cleanText(email, 254).toLowerCase())
+      .filter((email: string): email is string => Boolean(email));
+    const correspondentEmails = [...new Set(normalizedEmails)];
+    if (!serialNumber || /[\r\n\u0000-\u001f]/.test(serialNumber) || serials.has(serialNumber)) return fail(res, 422, "Serial numbers must be present and unique within the workbook.");
+    if (!correspondentName || rawEmails.length < 1 || !correspondentEmails.length || correspondentEmails.length > 50 || !correspondentEmails.every(validCorrespondentEmail)) return fail(res, 422, `Row ${leads.length + 2} needs a name and at least one valid email address.`);
+    if (typeof row.correspondentPhone !== "string" || row.correspondentPhone.length > 50 || typeof row.correspondentAddress !== "string" || row.correspondentAddress.length > 1000) return fail(res, 422, `Row ${leads.length + 2} has a phone or address that is too long.`);
+    serials.add(serialNumber);
+    leads.push({ serialNumber, details: { serialNumber, correspondentName, correspondentEmail: correspondentEmails[0], correspondentEmails, correspondentPhone: correspondentPhone || null, correspondentAddress, source: "excel_upload" } });
+  }
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE tottyn_scraper.leads IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: conflicts } = await client.query("SELECT serial_number FROM tottyn_scraper.leads WHERE serial_number=ANY($1::text[])", [[...serials]]);
+    if (conflicts.length) { await client.query("ROLLBACK"); return fail(res, 409, `Serial number ${conflicts[0].serial_number} already exists in the lead pool. No rows were added.`); }
+    const { rowCount } = await client.query(`INSERT INTO tottyn_scraper.leads(serial_number,details)
+      SELECT item->>'serialNumber',item->'details' FROM jsonb_array_elements($1::jsonb) item`, [JSON.stringify(leads.map(({serialNumber,details})=>({serialNumber,details})))]);
+    await client.query("COMMIT");
+    return res.status(201).json({ added: rowCount });
+  } catch (error) { await client.query("ROLLBACK"); throw error; }
+  finally { client.release(); }
+});
+
 const flushDelayMs = 10000;
 type ResetScope = "leads" | "scraper";
 type ResetBatch = { id: string; state: string };
 const canReset = (batch: ResetBatch | undefined, scope: ResetScope) =>
-  !batch || batch.state === "complete" ||
-  (scope === "scraper" && (batch.state === "ready" || batch.state === "stopped"));
+  scope === "leads" || !batch || batch.state === "complete" ||
+  batch.state === "ready" || batch.state === "stopped";
 const flushKey = (authorization: string, ticket: string) =>
   `tottyn:flush:${createHash("sha256").update(authorization).digest("hex")}:${ticket}`;
 
@@ -75,8 +113,7 @@ scraperRouter.post("/flush", async (req, res) => {
   const { rows: [batch] } = await postgres.query<ResetBatch>(
     "SELECT id, state FROM tottyn_scraper.batch",
   );
-  if (!canReset(batch, scope)) return fail(res, 409, scope === "scraper"
-    ? "Pause scraping before resetting." : "Finish scraping before resetting from Leads.");
+  if (!canReset(batch, scope)) return fail(res, 409, "Pause scraping before resetting.");
   const ticket = randomUUID();
   await redis.set(flushKey(req.get("authorization") ?? "", ticket),
     JSON.stringify({ batchId: batch?.id ?? null, scope, availableAt: Date.now() + flushDelayMs }), "EX", 120);
@@ -92,6 +129,7 @@ scraperRouter.delete("/flush", async (req, res) => {
   const stored = await redis.get(key);
   if (!stored) return fail(res, 409, "The reset confirmation expired. Open it again.");
   const confirmation: { batchId: string | null; scope?: ResetScope; availableAt: number } = JSON.parse(stored);
+  const scope = confirmation.scope ?? "leads";
   if (Date.now() < confirmation.availableAt) return fail(res, 409, "Wait for the confirmation countdown.");
   if (!(await redis.getdel(key))) return fail(res, 409, "The reset confirmation has already been used.");
 
@@ -99,17 +137,27 @@ scraperRouter.delete("/flush", async (req, res) => {
   try {
     await client.query("BEGIN");
     await client.query("LOCK TABLE tottyn_scraper.batch, tottyn_scraper.review IN SHARE ROW EXCLUSIVE MODE");
+    if (scope === "leads") {
+      await client.query("LOCK TABLE tottyn_mail.bulk_runs, tottyn_mail.bulk_recipients IN SHARE ROW EXCLUSIVE MODE");
+    }
     const { rows: [batch] } = await client.query<ResetBatch>(
       "SELECT id, state FROM tottyn_scraper.batch",
     );
-    if (!canReset(batch, confirmation.scope ?? "leads") || (batch?.id ?? null) !== confirmation.batchId) {
+    if (!canReset(batch, scope) ||
+        (scope === "scraper" && (batch?.id ?? null) !== confirmation.batchId)) {
       await client.query("ROLLBACK");
       return fail(res, 409, "The scraping batch changed. Reopen the reset confirmation when available.");
     }
     await client.query("DELETE FROM tottyn_scraper.review");
-    await client.query("DELETE FROM tottyn_scraper.leads");
     await client.query("DELETE FROM tottyn_scraper.batch");
     await client.query("DELETE FROM tottyn_notifications.items WHERE event_key LIKE 'scraper:%'");
+    if (scope === "leads") {
+      await client.query("UPDATE tottyn_mail.bulk_runs SET status='cancelled', finished_at=now() WHERE status IN ('running','paused')");
+      await client.query("UPDATE tottyn_mail.bulk_recipients SET status='cancelled', lease=NULL WHERE status IN ('queued','review','sending')");
+      await client.query("DELETE FROM tottyn_mail.bulk_runs");
+      await client.query("DELETE FROM tottyn_scraper.leads");
+      await client.query("DELETE FROM tottyn_notifications.items WHERE event_key LIKE 'bmailer:%'");
+    }
     await client.query("COMMIT");
     return res.sendStatus(204);
   } catch (error) {

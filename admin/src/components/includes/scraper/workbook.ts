@@ -188,3 +188,74 @@ export async function readSerialNumbers(file: File) {
     throw new Error("Use at most 500 serial numbers per file.");
   return [...new Set(serials)];
 }
+
+export interface ImportedLead {
+  serialNumber: string;
+  correspondentName: string;
+  correspondentEmails: string[];
+  correspondentPhone: string;
+  correspondentAddress: string;
+}
+
+const leadHeaders = [
+  "serial number",
+  "correspondent name",
+  "correspondent email",
+  "correspondent phone",
+  "correspondent address",
+] as const;
+
+function columnIndex(reference: string | null) {
+  const letters = reference?.match(/^[A-Z]+/i)?.[0].toUpperCase();
+  if (!letters) return -1;
+  let index = 0;
+  for (const letter of letters) index = index * 26 + letter.charCodeAt(0) - 64;
+  return index - 1;
+}
+
+export async function readLeadRows(file: File): Promise<ImportedLead[]> {
+  if (file.size > 10 * 1024 * 1024) throw new Error("Choose an .xlsx workbook smaller than 10 MB.");
+  const entries = await readDirectory(file);
+  const workbook = await readXml(file, entries.get("xl/workbook.xml"));
+  const relationships = await readXml(file, entries.get("xl/_rels/workbook.xml.rels"));
+  const sheetId = workbook.querySelector("sheet")?.getAttribute("r:id");
+  const target = [...relationships.getElementsByTagNameNS("*", "Relationship")]
+    .find((entry) => entry.getAttribute("Id") === sheetId)?.getAttribute("Target");
+  const sheetPath = target?.startsWith("/") ? target.slice(1) : target ? `xl/${target}` : "";
+  const worksheet = await readXml(file, entries.get(sheetPath));
+  const sharedEntry = entries.get("xl/sharedStrings.xml");
+  const shared = sharedEntry
+    ? [...(await readXml(file, sharedEntry)).querySelectorAll("si")].map((node) =>
+        [...node.querySelectorAll("si > t, si > r > t")].map((text) => text.textContent).join(""),
+      )
+    : [];
+  const rows = [...worksheet.querySelectorAll("sheetData > row")];
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
+  const headerIndex = rows.findIndex((row) => {
+    const cells = [...row.querySelectorAll("c")];
+    const values = new Set(cells.map((cell) => normalize(cellText(cell, shared))));
+    return leadHeaders.every((header) => values.has(header));
+  });
+  if (headerIndex < 0) throw new Error(`The first sheet needs these columns: ${leadHeaders.map((header) => header.replace(/\b\w/g, (letter) => letter.toUpperCase())).join(", ")}.`);
+  const headers = new Map<string, number>();
+  for (const cell of rows[headerIndex].querySelectorAll("c")) {
+    const label = normalize(cellText(cell, shared));
+    if ((leadHeaders as readonly string[]).includes(label)) headers.set(label, columnIndex(cell.getAttribute("r")));
+  }
+  const leads: ImportedLead[] = [];
+  for (const row of rows.slice(headerIndex + 1)) {
+    const values = new Map<number, string>();
+    for (const cell of row.querySelectorAll("c")) values.set(columnIndex(cell.getAttribute("r")), cellText(cell, shared).trim());
+    const get = (key: string) => values.get(headers.get(key) ?? -1) ?? "";
+    const serialNumber = get("serial number");
+    const correspondentName = get("correspondent name");
+    const correspondentEmails = [...new Set(get("correspondent email").split(/[\s,;]+/).map((email) => email.trim().toLowerCase()).filter(Boolean))];
+    const correspondentPhone = get("correspondent phone");
+    const correspondentAddress = get("correspondent address");
+    if (![serialNumber, correspondentName, ...correspondentEmails, correspondentPhone, correspondentAddress].some(Boolean)) continue;
+    leads.push({ serialNumber, correspondentName, correspondentEmails, correspondentPhone, correspondentAddress });
+    if (leads.length > 500) throw new Error("Upload at most 500 leads per workbook.");
+  }
+  if (!leads.length) throw new Error("The workbook has no lead rows to upload.");
+  return leads;
+}

@@ -36,7 +36,7 @@ export default function AuthLayout({
               />
               <p className="text-center text-gray-500 lg:text-gray-400 dark:text-white/60">
                 {
-                  "The only trademark tool you need while running this camapaign."
+                  "The only tool you need while running this camapaign."
                 }
               </p>
             </div>
