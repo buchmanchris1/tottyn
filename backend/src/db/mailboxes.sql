@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.tests (
   started_at timestamptz,
   message text
 );
+ALTER TABLE tottyn_mail.tests DROP CONSTRAINT IF EXISTS tests_status_check;
+ALTER TABLE tottyn_mail.tests ADD CONSTRAINT tests_status_check CHECK (status IN ('queued','sending','passed','failed','unknown'));
 CREATE INDEX IF NOT EXISTS mailbox_tests_account ON tottyn_mail.tests(account_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS mailbox_test_active ON tottyn_mail.tests(account_id)
   WHERE status IN ('queued','sending');
@@ -59,6 +61,8 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.sends (
   message text
 );
 ALTER TABLE tottyn_mail.sends ALTER COLUMN status SET DEFAULT 'sending';
+CREATE INDEX IF NOT EXISTS mailbox_sends_active_account ON tottyn_mail.sends(account_id,id) WHERE status='sending';
+ALTER TABLE tottyn_mail.tests ADD COLUMN IF NOT EXISTS ledger_send_id bigint REFERENCES tottyn_mail.sends(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS mailbox_sends_account_day ON tottyn_mail.sends(account_id, created_at)
   WHERE status IN ('queued','sending','sent','unknown');
 COMMIT;

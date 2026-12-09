@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres } from "../services/connections.ts";
 import { cleanText } from "../services/identity.ts";
-import { encryptMailboxPassword, mailboxKey, sendMailboxMail, type MailSend } from "../services/mailboxes.ts";
+import { encryptMailboxPassword, invalidateMailboxTransport, MailboxSendError, mailboxKey, sendMailboxMail, type MailSend } from "../services/mailboxes.ts";
 import { session } from "./auth.ts";
 
 export const mailboxesRouter = Router();
@@ -45,7 +45,7 @@ mailboxesRouter.get("/", async (_req, res) => {
     postgres.query(`SELECT ((SELECT count(*) FROM tottyn_mail.sends
       WHERE created_at>=date_trunc('day',now()) AND status='sent') +
       (SELECT count(*) FROM tottyn_mail.tests
-      WHERE queued_at>=date_trunc('day',now()) AND status='passed'))::int AS sent`),
+      WHERE queued_at>=date_trunc('day',now()) AND status='passed' AND ledger_send_id IS NULL))::int AS sent`),
   ]);
   const setting = settings.rows[0];
   const nextSendAtMs = setting.nextSendAt ? Date.parse(setting.nextSendAt) : 0;
@@ -133,27 +133,24 @@ mailboxesRouter.post("/send", async (req, res) => {
     await client.query("BEGIN");
     const { rows: [settings] } = await client.query<{daily_limit:number;cooldown_min:number;cooldown_max:number;next_send_at:Date}>(
       "SELECT daily_limit,cooldown_min,cooldown_max,next_send_at FROM tottyn_mail.settings FOR UPDATE");
-    const { rows: [active] } = await client.query<{active:boolean}>(
-      "SELECT EXISTS(SELECT 1 FROM tottyn_mail.sends WHERE status='sending') OR EXISTS(SELECT 1 FROM tottyn_mail.tests WHERE status='sending') OR EXISTS(SELECT 1 FROM tottyn_mail.bulk_recipients WHERE status='sending') AS active");
-    if (active.active) {
-      await client.query("ROLLBACK");
-      return fail(res, 409, "An email is already being sent.");
-    }
     if (settings.next_send_at.getTime() > Date.now() && settings.next_send_at.getTime() <= Date.now() + 90000) {
       await client.query("ROLLBACK");
       return fail(res, 429, "Please wait for the sending cooldown to finish.");
     }
-    const { rows: [account] } = await client.query<Omit<MailSend, "job_id" | "recipient" | "sender_name" | "subject" | "body">>(`SELECT a.id,a.email,a.host,a.port,a.username,a.secret FROM tottyn_mail.accounts a
-      WHERE (SELECT count(*) FROM tottyn_mail.sends s
+    const { rows: [account] } = await client.query<Omit<MailSend, "job_id" | "recipient" | "sender_name" | "subject" | "body">>(`SELECT a.id,a.email,a.host,a.port,a.username,a.secret,a.provider,a.revision FROM tottyn_mail.accounts a
+      WHERE NOT EXISTS (SELECT 1 FROM tottyn_mail.sends x WHERE x.account_id=a.id AND x.status='sending')
+        AND NOT EXISTS (SELECT 1 FROM tottyn_mail.tests x WHERE x.account_id=a.id AND x.status='sending')
+        AND NOT EXISTS (SELECT 1 FROM tottyn_mail.bulk_recipients x WHERE x.account_id=a.id AND x.status='sending')
+        AND (SELECT count(*) FROM tottyn_mail.sends s
         WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now())
           AND s.status IN ('sending','sent','unknown')) +
         (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id
-          AND t.queued_at>=date_trunc('day',now()) AND t.status IN ('queued','sending','passed')) +
+          AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown')))) +
         (SELECT count(*) FROM tottyn_mail.bulk_recipients r WHERE r.account_id=a.id AND r.status='queued') < $1
       ORDER BY (SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id
         AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown')) +
         (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id
-          AND t.queued_at>=date_trunc('day',now()) AND t.status IN ('queued','sending','passed')) +
+          AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown')))) +
         (SELECT count(*) FROM tottyn_mail.bulk_recipients r WHERE r.account_id=a.id AND r.status='queued'),
         a.last_selected_at NULLS FIRST,a.id LIMIT 1 FOR UPDATE OF a SKIP LOCKED`, [settings.daily_limit]);
     if (!account) {
@@ -171,7 +168,8 @@ mailboxesRouter.post("/send", async (req, res) => {
       await sendMailboxMail(mail);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The SMTP server could not send this email.";
-      await postgres.query("UPDATE tottyn_mail.sends SET status='failed',message=$2 WHERE id=$1 AND status='sending'", [job.id, message]);
+      const status = error instanceof MailboxSendError && error.disposition === "unknown" ? "unknown" : "failed";
+      await postgres.query("UPDATE tottyn_mail.sends SET status=$2,message=$3 WHERE id=$1 AND status='sending'", [job.id, status, message]);
       return fail(res, 502, message);
     }
 
@@ -291,6 +289,7 @@ mailboxesRouter.put("/account", async (req, res) => {
         409,
         "Mailbox is sending an email or requires a new app password for changed sign-in settings.",
       );
+    if (id) invalidateMailboxTransport(id);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "23505")
       return fail(res, 409, "This mailbox email is already saved.", ["email"]);
@@ -308,9 +307,9 @@ mailboxesRouter.delete("/account/:id", async (req, res) => {
     AND NOT EXISTS (SELECT 1 FROM tottyn_mail.bulk_recipients WHERE account_id=a.id AND status IN ('queued','sending'))`,
     [req.params.id],
   );
-  return rowCount
-    ? res.sendStatus(204)
-    : fail(res, 409, "Mailbox is missing or currently sending an email.");
+  if (!rowCount) return fail(res, 409, "Mailbox is missing or currently sending an email.");
+  invalidateMailboxTransport(req.params.id);
+  return res.sendStatus(204);
 });
 
 mailboxesRouter.post("/account/:id/test", async (req, res) => {

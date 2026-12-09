@@ -36,11 +36,12 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.bulk_recipients (
   sent_at timestamptz,
   lease uuid
 );
+ALTER TABLE tottyn_mail.bulk_recipients ADD COLUMN IF NOT EXISTS ledger_send_id bigint REFERENCES tottyn_mail.sends(id) ON DELETE SET NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS bulk_mail_recipient_unique
   ON tottyn_mail.bulk_recipients(run_id, lead_serial_number, lower(recipient));
 CREATE INDEX IF NOT EXISTS bulk_mail_queue_ready
-  ON tottyn_mail.bulk_recipients(next_attempt_at, id) WHERE status='queued';
+  ON tottyn_mail.bulk_recipients(account_id,next_attempt_at, id) WHERE status='queued';
 CREATE INDEX IF NOT EXISTS bulk_mail_review
   ON tottyn_mail.bulk_recipients(created_at DESC) WHERE status='review';
 

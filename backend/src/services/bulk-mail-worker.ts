@@ -2,13 +2,22 @@ import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { postgres } from "./connections.ts";
 import { log } from "../utils/logger.ts";
-import { mailboxKey, sendMailboxMail, type MailSend } from "./mailboxes.ts";
+import { MailboxSendError, mailboxKey, sendMailboxMail, type MailSend } from "./mailboxes.ts";
 
-type Job = MailSend & { recipient_id: string; run_id: string; lead_serial_number: string; campaign_index: number; target: number; attempts: number };
-const BULK_MIN_INTERVAL_MS = 1000;
+type Job = MailSend & { recipient_id: string; run_id: string; lead_serial_number: string; campaign_index: number; target: number; attempts: number; ledger_send_id?: string };
 const MAX_TRANSIENT_ATTEMPTS = 5;
 
+function bulkIntervalMs(provider: string | undefined) {
+  const providerKey = (provider ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const configured = providerKey
+    ? process.env[`BMAILER_INTERVAL_${providerKey.toUpperCase()}_MS`]
+    : undefined;
+  const value = Number(configured ?? process.env.BMAILER_INTERVAL_DEFAULT_MS ?? 1000);
+  return Number.isInteger(value) && value >= 1000 && value <= 900000 ? value : 1000;
+}
+
 function transientSmtpError(error: unknown) {
+  if (error instanceof MailboxSendError) return error.disposition === "transient";
   if (!error || typeof error !== "object") return false;
   const code = "responseCode" in error ? Number(error.responseCode) : 0;
   const name = "code" in error ? String(error.code) : "";
@@ -20,22 +29,25 @@ async function claim() {
   try {
     await client.query("BEGIN");
     await client.query(`SELECT singleton FROM tottyn_mail.settings FOR UPDATE`);
-    const {rows:[busy]}=await client.query(`SELECT EXISTS(SELECT 1 FROM tottyn_mail.sends WHERE status='sending') OR EXISTS(SELECT 1 FROM tottyn_mail.tests WHERE status='sending') AS busy`);
-    if (busy.busy) { await client.query("COMMIT"); return null; }
     const {rows:[job]}=await client.query<Job>(`SELECT r.id::text AS recipient_id,r.id::text AS job_id,r.run_id::text,r.lead_serial_number,r.campaign_index,r.recipient,r.sender_name,r.subject,r.body,r.attempts,
-      a.id,a.email,a.host,a.port,a.username,a.secret,b.target
+      a.id,a.email,a.host,a.port,a.username,a.secret,a.provider,a.revision,b.target
       FROM tottyn_mail.bulk_recipients r JOIN tottyn_mail.bulk_runs b ON b.id=r.run_id AND b.status='running'
       JOIN tottyn_mail.accounts a ON a.id=r.account_id
       WHERE r.status='queued' AND r.next_attempt_at<=now() AND a.bulk_next_send_at<=now()
+      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.status='sending')
+      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.status='sending')
+      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.bulk_recipients active WHERE active.account_id=a.id AND active.status='sending')
       AND (SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown')) < (SELECT daily_limit FROM tottyn_mail.settings)
       AND (SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown')) +
-        (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND t.status IN ('queued','sending','passed')) <= (SELECT daily_limit FROM tottyn_mail.settings)
-      ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`);
+        (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown')))) <= (SELECT daily_limit FROM tottyn_mail.settings)
+      ORDER BY r.id LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`);
     if (!job) { await client.query("COMMIT"); return null; }
     const lease=randomUUID();
     await client.query("UPDATE tottyn_mail.bulk_recipients SET status='sending',started_at=now(),attempts=attempts+1,lease=$2 WHERE id=$1",[job.recipient_id,lease]);
-    await client.query(`INSERT INTO tottyn_mail.sends(account_id,recipient,sender_name,subject,body,status,started_at)
-      VALUES($1,$2,$3,$4,$5,'sending',now())`,[job.id,job.recipient,job.sender_name,job.subject,job.body]);
+    const {rows:[ledger]}=await client.query(`INSERT INTO tottyn_mail.sends(account_id,recipient,sender_name,subject,body,status,started_at)
+      VALUES($1,$2,$3,$4,$5,'sending',now()) RETURNING id`,[job.id,job.recipient,job.sender_name,job.subject,job.body]);
+    job.ledger_send_id=String(ledger.id);
+    await client.query("UPDATE tottyn_mail.bulk_recipients SET ledger_send_id=$2 WHERE id=$1",[job.recipient_id,ledger.id]);
     await client.query("UPDATE tottyn_mail.accounts SET last_selected_at=now() WHERE id=$1",[job.id]);
     await client.query("COMMIT");
     return {job,lease};
@@ -43,11 +55,11 @@ async function claim() {
   finally { client.release(); }
 }
 
-async function finish(job: Job, lease: string, message: string | null, retryable = false) {
+async function finish(job: Job, lease: string, message: string | null, retryable = false, unknown = false) {
   const client=await postgres.connect();
   try {
     await client.query("BEGIN");
-    const shouldRetry=Boolean(message)&&retryable&&job.attempts<MAX_TRANSIENT_ATTEMPTS;
+    const shouldRetry=Boolean(message)&&retryable&&job.attempts<MAX_TRANSIENT_ATTEMPTS-1;
     const retryDelay=Math.min(300,5*2**Math.max(0,job.attempts-1));
     const {rows:[result]}=await client.query(`UPDATE tottyn_mail.bulk_recipients SET status=$3,message=$4,sent_at=CASE WHEN $3='sent' THEN now() END,
       next_attempt_at=CASE WHEN $3='queued' THEN now()+$5::int*interval '1 second' ELSE next_attempt_at END,lease=NULL
@@ -55,20 +67,22 @@ async function finish(job: Job, lease: string, message: string | null, retryable
     if (!result) {
       // The run may have been reset while this SMTP request was already in flight.
       // Keep the actual delivery ledger accurate without recreating deleted run or lead data.
-      await client.query(`UPDATE tottyn_mail.sends SET status=$1,message=$2,
-        sent_at=CASE WHEN $1='sent' THEN now() END
-        WHERE id=(SELECT max(id) FROM tottyn_mail.sends WHERE account_id=$3 AND recipient=$4 AND status='sending')`,
-      [message ? "failed" : "sent", message, job.id, job.recipient]);
-      if (!message) await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`, [job.id, BULK_MIN_INTERVAL_MS]);
+      await client.query(`UPDATE tottyn_mail.sends SET status=$2,message=$3,
+        sent_at=CASE WHEN $2='sent' THEN now() END
+        WHERE id=$1`,[job.ledger_send_id,message ? (unknown ? "unknown" : "failed") : "sent",message]);
+      if (!message) await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`, [job.id, bulkIntervalMs(job.provider)]);
       await client.query("COMMIT");
       return;
     }
-    await client.query(`UPDATE tottyn_mail.sends SET status=$1,message=$2,sent_at=CASE WHEN $1='sent' THEN now() END
-      WHERE id=(SELECT max(id) FROM tottyn_mail.sends WHERE account_id=$3 AND recipient=$4 AND status='sending')`,[message?"failed":"sent",message,job.id,job.recipient]);
+    await client.query(`UPDATE tottyn_mail.sends SET status=$2,message=$3,sent_at=CASE WHEN $2='sent' THEN now() END
+      WHERE id=$1`,[job.ledger_send_id,message?(unknown?"unknown":"failed"):"sent",message]);
     if (message && !shouldRetry) {
       await client.query("UPDATE tottyn_mail.bulk_runs SET failed_count=failed_count+1 WHERE id=$1",[job.run_id]);
-    } else {
-      await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`,[job.id,BULK_MIN_INTERVAL_MS]);
+    } else if (shouldRetry) {
+      await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=GREATEST(bulk_next_send_at,now()+$2::int*interval '1 second') WHERE id=$1`,[job.id,retryDelay]);
+    } else if (!message) {
+      await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`,[job.id,bulkIntervalMs(job.provider)]);
+      await client.query("SELECT serial_number FROM tottyn_scraper.leads WHERE serial_number=$1 FOR UPDATE",[job.lead_serial_number]);
       await client.query(`UPDATE tottyn_scraper.leads SET details=CASE
         WHEN jsonb_typeof(details->'correspondentEmails')='array' THEN jsonb_set(details,'{correspondentEmails}',COALESCE((SELECT jsonb_agg(e) FROM jsonb_array_elements_text(details->'correspondentEmails') e WHERE lower(e)<>lower($2)),'[]'::jsonb))
         WHEN lower(details->>'correspondentEmail')=lower($2) THEN details-'correspondentEmail' ELSE details END
@@ -97,19 +111,25 @@ async function finish(job: Job, lease: string, message: string | null, retryable
 
 export async function runBulkMailQueue(signal: AbortSignal) {
   if (!mailboxKey()) { log("info","bulk_mail_worker_disabled",{reason:"mailbox_key_unavailable"}); return; }
-  while(!signal.aborted) {
+  const worker = async () => { while(!signal.aborted) {
     try {
-      await postgres.query(`UPDATE tottyn_mail.bulk_recipients SET status='review',message='Delivery outcome is unknown after a worker interruption. Verify before retrying.',lease=NULL WHERE status='sending' AND started_at<now()-interval '10 minutes'`);
+      await postgres.query(`WITH interrupted AS (
+        UPDATE tottyn_mail.bulk_recipients SET status='review',message='Delivery outcome is unknown after a worker interruption. Verify before retrying.',lease=NULL
+        WHERE status='sending' AND started_at<now()-interval '10 minutes' RETURNING ledger_send_id
+      ) UPDATE tottyn_mail.sends s SET status='unknown',message='Delivery outcome is unknown after a worker interruption.'
+        FROM interrupted i WHERE s.id=i.ledger_send_id`);
       const claimed=await claim();
       if (claimed) {
         const {job,lease}=claimed;
-        await sendMailboxMail(job).then(()=>finish(job,lease,null)).catch(async error=>{
-          const message=error instanceof Error?error.message:"The SMTP server could not send this email.";
-          await finish(job,lease,message,transientSmtpError(error));
-        });
+        let sendError: unknown;
+        try { await sendMailboxMail(job); } catch(error) { sendError=error; }
+        if (!sendError) await finish(job,lease,null);
+        else await finish(job,lease,sendError instanceof Error?sendError.message:"The SMTP server could not send this email.",
+          transientSmtpError(sendError),sendError instanceof MailboxSendError&&sendError.disposition==="unknown");
         continue;
       }
     } catch(error) { log("error","bulk_mail_worker_failed",{code:error instanceof Error&&"code" in error?error.code:undefined}); }
     await setTimeout(1000,undefined,{signal}).catch(()=>{});
-  }
+  }};
+  await Promise.all(Array.from({length:4},()=>worker()));
 }

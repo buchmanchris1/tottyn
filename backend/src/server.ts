@@ -3,7 +3,7 @@ import { createApp } from "./app.ts";
 import { env } from "./config/env.ts";
 import { postgres, redis } from "./services/connections.ts";
 import { log } from "./utils/logger.ts";
-import { mailboxKey, runMailboxQueue } from "./services/mailboxes.ts";
+import { closeMailboxTransports, mailboxKey, runMailboxQueue } from "./services/mailboxes.ts";
 import { runScraper } from "./services/scraper-worker.ts";
 import { runMobilePush } from "./services/mobile-push-worker.ts";
 import { runBulkMailQueue } from "./services/bulk-mail-worker.ts";
@@ -31,6 +31,7 @@ async function shutdown(reason: string, exitCode = 0) {
     }
   } finally {
     await worker;
+    closeMailboxTransports();
     redis.disconnect();
     await postgres.end();
     clearTimeout(deadline);

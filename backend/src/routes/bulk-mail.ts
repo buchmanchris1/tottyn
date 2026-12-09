@@ -24,9 +24,9 @@ bulkMailRouter.get("/", async (_req, res) => {
   const [{ rows: [quota] }, { rows: pool }, { rows: [run] }, { rows: review }] = await Promise.all([
     postgres.query(`SELECT s.daily_limit * count(a.id)::int AS limit,
       ((SELECT count(*) FROM tottyn_mail.sends WHERE status='sent' AND created_at>=date_trunc('day',now()))+
-       (SELECT count(*) FROM tottyn_mail.tests WHERE status='passed' AND queued_at>=date_trunc('day',now())))::int AS sent,
+       (SELECT count(*) FROM tottyn_mail.tests WHERE status='passed' AND ledger_send_id IS NULL AND queued_at>=date_trunc('day',now())))::int AS sent,
       (SELECT count(*)::int FROM tottyn_mail.sends WHERE status IN ('sending','unknown') AND created_at>=date_trunc('day',now())) AS in_flight,
-      (SELECT count(*)::int FROM tottyn_mail.tests WHERE status IN ('queued','sending') AND queued_at>=date_trunc('day',now())) AS tests,
+      (SELECT count(*)::int FROM tottyn_mail.tests WHERE queued_at>=date_trunc('day',now()) AND (status='queued' OR (ledger_send_id IS NULL AND status IN ('sending','unknown')))) AS tests,
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients WHERE status='queued') AS reserved
       FROM tottyn_mail.settings s LEFT JOIN tottyn_mail.accounts a ON true GROUP BY s.daily_limit`),
     postgres.query(`SELECT count(*)::int AS leads, COALESCE(sum(jsonb_array_length(emails)),0)::int AS recipients FROM (
@@ -106,7 +106,7 @@ bulkMailRouter.post("/run", async (req, res) => {
     if (pendingReset.pending) { await client.query("ROLLBACK"); return fail(res, 409, "Reset the completed bulk run before starting another."); }
     const { rows: accountRows } = await client.query(`SELECT a.id,
       (SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown'))::int used,
-      (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND t.status IN ('queued','sending','passed'))::int test_used,
+      (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown'))))::int test_used,
       (SELECT count(*) FROM tottyn_mail.bulk_recipients r WHERE r.account_id=a.id AND r.status='queued')::int reserved
       FROM tottyn_mail.accounts a ORDER BY a.last_selected_at NULLS FIRST,id FOR UPDATE`);
     if (!accountRows.length) { await client.query("ROLLBACK"); return fail(res, 409, "Add and test an SMTP mailbox before starting a campaign."); }
@@ -183,8 +183,25 @@ bulkMailRouter.patch("/run/:id", async (req,res) => {
 });
 
 bulkMailRouter.post("/review/:id/retry", async(req,res)=>{
-  const {rowCount}=await postgres.query("UPDATE tottyn_mail.bulk_recipients SET status='queued',message=NULL,next_attempt_at=now() WHERE id=$1 AND status='review'",[req.params.id]);
-  if (!rowCount) return fail(res,409,"This email is no longer available to retry.");
+  const client = await postgres.connect();
+  let rowCount = 0;
+  try {
+    await client.query("BEGIN");
+    const { rows: [recipient] } = await client.query<{ id: string; ledger_status: string | null }>(
+      `SELECT r.id::text,s.status AS ledger_status FROM tottyn_mail.bulk_recipients r
+       LEFT JOIN tottyn_mail.sends s ON s.id=r.ledger_send_id
+       WHERE r.id=$1 AND r.status='review' FOR UPDATE OF r`, [req.params.id]);
+    if (!recipient) { await client.query("ROLLBACK"); return fail(res,409,"This email is no longer available to retry."); }
+    if (recipient.ledger_status !== "failed") {
+      await client.query("ROLLBACK");
+      return fail(res,409,"Delivery outcome is unknown. Check the mailbox before retrying.");
+    }
+    const updated = await client.query("UPDATE tottyn_mail.bulk_recipients SET status='queued',message=NULL,next_attempt_at=now() WHERE id=$1 AND status='review'",[req.params.id]);
+    rowCount = updated.rowCount ?? 0;
+    await client.query("COMMIT");
+  } catch (error) { await client.query("ROLLBACK"); throw error; }
+  finally { client.release(); }
+  if (!(rowCount ?? 0)) return fail(res,409,"This email is no longer available to retry.");
   await postgres.query(`UPDATE tottyn_mail.bulk_runs SET status='running',finished_at=NULL WHERE id=(SELECT run_id FROM tottyn_mail.bulk_recipients WHERE id=$1) AND status='completed'`,[req.params.id]);
   return res.sendStatus(202);
 });

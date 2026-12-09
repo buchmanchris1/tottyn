@@ -8,7 +8,7 @@ databaseUrl.searchParams.set("sslmode", "verify-full");
 
 export const postgres = new pg.Pool({
   connectionString: databaseUrl.href,
-  max: 5,
+  max: 15,
   connectionTimeoutMillis: 10000,
   idleTimeoutMillis: 30000,
   statement_timeout: 10000,
