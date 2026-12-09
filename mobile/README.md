@@ -10,9 +10,9 @@ npm install
 npm run dev
 ```
 
-Connect the phone and the computer to the same private Wi-Fi, then scan the terminal QR in Expo Go. Use an Expo Go version that supports SDK 57. Set `mobile/.env` from `.env.example`. This workstation uses `http://192.168.0.100:4000` for the API and `http://192.168.0.100:3000` for the dashboard. For dashboard login on the phone, set `ADMIN_LAN_ORIGIN=http://192.168.0.100:3000` in the admin's local environment. Keep its normal `ADMIN_ORIGIN` configured. Allow ports 3000, 4000, and 8081 only on the trusted local subnet if Windows Firewall blocks them.
+Connect the phone and the computer to the same private Wi-Fi, then scan the terminal QR in Expo Go. Use an Expo Go version that supports SDK 58. Set `mobile/.env` from `.env.example`. This workstation uses `http://192.168.0.100:4000` for the API and `http://192.168.0.100:3000` for the dashboard. For dashboard login on the phone, set `ADMIN_LAN_ORIGIN=http://192.168.0.100:3000` in the admin's local environment. Keep its normal `ADMIN_ORIGIN` configured. Allow ports 3000, 4000, and 8081 only on the trusted local subnet if Windows Firewall blocks them.
 
-Expo Go shows **Expo Go Preview** and offers a local test notification. It never registers a device with Tottyn. Real FCM registration, administrator approval, and system push delivery require the standalone app. [Expo notification capabilities](https://docs.expo.dev/versions/v57.0.0/sdk/notifications/)
+Expo Go shows **Expo Go Preview** and offers a local test notification. It never registers a device with Tottyn. Real FCM registration, administrator approval, and system push delivery require the standalone app. [Expo notification capabilities](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/)
 
 ## Build the standalone APK when ready
 
