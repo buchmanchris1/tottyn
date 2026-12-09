@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { postgres } from "../services/connections.ts";
 
 try {
-  for (const file of ["auth.sql", "scraper.sql", "notifications.sql", "mobile-push.sql"]) {
+  for (const file of ["auth.sql", "scraper.sql", "notifications.sql", "mobile-push.sql", "mailboxes.sql", "mail-profiles.sql"]) {
     await postgres.query(await readFile(new URL(file, import.meta.url), "utf8"));
   }
   console.log("Database schemas are ready.");

@@ -26,7 +26,7 @@ const timeClass =
 
 export default function MailPreview({
   subject,
-  senderName = "uspto.gov",
+  senderName = "",
 }: MailPreviewProps) {
   const preview = subject.trim() || "(no subject)";
   const sender = senderName.trim() || "(no sender name)";
@@ -121,10 +121,7 @@ export default function MailPreview({
               </Avatar>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-gray-800 dark:text-white/90">
-                  {sender}{" "}
-                  <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {"<tmnotice@tsdr-uspatenttrademarkoffice.com>"}
-                  </span>
+                  {sender}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   To me

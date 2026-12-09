@@ -28,6 +28,7 @@ const columns = columnHelper.columns([columnHelper.accessor("name", {})]);
 const pageSize = 5;
 
 interface SettingsTableProps {
+  addButtonLabel?: string;
   extraColumns?: {
     label: string;
     before?: SettingsField["name"];
@@ -40,6 +41,7 @@ interface SettingsTableProps {
 }
 
 export default function SettingsTable({
+  addButtonLabel,
   extraColumns = [],
   renderExtraAction,
   section,
@@ -84,8 +86,7 @@ export default function SettingsTable({
       title={section.title}
       action={
         <Button variant="outline" onClick={() => onEdit()}>
-          <PlusIcon className="size-5" />
-          <span>Add {section.item}</span>
+          {addButtonLabel ?? <><PlusIcon className="size-5" /><span>Add {section.item}</span></>}
         </Button>
       }
     >

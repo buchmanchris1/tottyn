@@ -1,10 +1,7 @@
-import {
-  getOptions,
-  otherOption,
-} from "@/components/includes/mailers/send-email-form/data";
+import { otherOption } from "@/components/includes/mailers/send-email-form/data";
 import { z } from "zod";
 
-export { getOptions, otherOption };
+export { otherOption };
 
 export const availableLeads = 3;
 export const quota = { sent: 187, limit: 500 };
@@ -14,7 +11,6 @@ export const categories = [
   { id: "templates", label: "Template" },
   { id: "sender-names", label: "Sender Name" },
   { id: "subjects", label: "Subject" },
-  { id: "reply-to", label: "Reply-To Address" },
 ] as const;
 
 export function allowsCustomOption(
@@ -35,7 +31,6 @@ export const campaignSchema = z
           "templates",
           "sender-names",
           "subjects",
-          "reply-to",
         ]),
         option: z.string().min(1, "Choose an option."),
         custom: z.string().trim(),
@@ -104,14 +99,11 @@ export const campaignSchema = z
         });
         return;
       }
-      const email = row.category === "reply-to";
-      if (!row.custom || (email && !z.email().safeParse(row.custom).success)) {
+      if (!row.custom) {
         ctx.addIssue({
           code: "custom",
           path: ["allocations", index, "custom"],
-          message: email
-            ? "Enter a valid email address."
-            : "Enter a custom value.",
+          message: "Enter a custom value.",
         });
       }
     });

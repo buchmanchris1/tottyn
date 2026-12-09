@@ -5,7 +5,8 @@ import toast from "react-hot-toast";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
 import PageBreadcrumb from "@/components/common/page-breadcrumb";
 import PageUnavailable from "@/components/common/page-unavailable";
-import { scraperRequest, useScraperFeed } from "@/utils/scraper-client";
+import { scraperNotificationsChanged, scraperRequest, useScraperFeed } from "@/utils/scraper-client";
+import ResetScraperButton from "@/components/common/reset-scraper-button";
 import ProgressCard from "./progress-card";
 import UploadCard from "./upload-card";
 import ScraperSkeleton from "./scraper-skeleton";
@@ -20,8 +21,7 @@ interface Snapshot {
     total: number;
     matched: number;
     filtered: number;
-    review: number;
-    failed: number;
+    remaining: number;
     active: boolean;
     elapsed: number;
   } | null;
@@ -53,6 +53,7 @@ export default function ScraperWorkspace() {
       }
       const serials = await readSerialNumbers(file);
       await scraperRequest("batch", "POST", { fileName: file.name, serials });
+      window.dispatchEvent(new Event(scraperNotificationsChanged));
       reconnect();
       toast.success("Workbook ready.");
     } catch (failure) {
@@ -96,15 +97,18 @@ export default function ScraperWorkspace() {
         total={batch?.total ?? 0}
         matched={batch?.matched ?? 0}
         filtered={batch?.filtered ?? 0}
-        review={(batch?.review ?? 0) + (batch?.failed ?? 0)}
+        review={data.review.length}
+        remaining={batch?.remaining ?? 0}
         active={Number(batch?.active ?? false)}
         running={running}
         elapsed={batch?.elapsed ?? 0}
         action={action}
         disabled={!batch || batch.state === "complete" || changing || uploading}
         onAction={() => setConfirmation(action)}
+        resetAction={<ResetScraperButton scope="scraper" allowed={!!batch && !running && !changing && !uploading}
+          onReset={reconnect} />}
       />
-      {batch && (batch.review + batch.failed > 0) && (
+      {batch && data.review.length > 0 && (
         <ReviewList key={batch.id} batchId={batch.id} records={data.review} onUpdate={reconnect} />
       )}
       {confirmation && <ConfirmationDialog

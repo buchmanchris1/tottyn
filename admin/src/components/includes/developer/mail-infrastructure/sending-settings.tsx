@@ -1,136 +1,70 @@
 "use client";
-
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, useWatch } from "react-hook-form";
+import { useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
-import { IoSave } from "react-icons/io5";
-import { z } from "zod";
-
 import ComponentCard from "@/components/common/component-card";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { mailboxRequest, type MailboxSettings } from "./data";
 
-const positiveInteger = z
-  .string()
-  .trim()
-  .refine(
-    (value) =>
-      /^\d+$/.test(value) &&
-      Number.isSafeInteger(Number(value)) &&
-      Number(value) > 0,
-  );
-
-const sendingLimit = z
-  .string()
-  .refine(
-    (value) => positiveInteger.safeParse(value).success,
-    "Enter a positive whole number.",
-  );
-
-const cooldownIntervals = z
-  .string()
-  .refine(
-    (value) =>
-      value
-        .split(",")
-        .every((interval) => positiveInteger.safeParse(interval).success),
-    "Enter positive whole seconds separated by commas, such as 30, 60, 90.",
-  );
-
-interface SendingSettingCardProps {
-  title: string;
-  label: string;
-  initialValue: string;
-  schema: z.ZodString;
-  saveLabel: string;
-  successMessage: string;
-  inputMode?: "numeric";
-}
-
-function SendingSettingCard({
-  title,
-  label,
-  initialValue,
-  schema,
-  saveLabel,
-  successMessage,
-  inputMode,
-}: SendingSettingCardProps) {
-  const {
-    control,
-    register,
-    handleSubmit,
-    reset,
-    formState: { defaultValues, errors, isValid },
-  } = useForm({
-    resolver: zodResolver(z.object({ value: schema })),
-    defaultValues: { value: initialValue },
-    mode: "onChange",
-  });
-  const value = useWatch({ control, name: "value" });
-  const normalized = value
-    .split(",")
-    .map((entry) => String(Number(entry)))
-    .join(", ");
-  const hasChanged = normalized !== defaultValues?.value;
-
-  return (
-    <ComponentCard title={title} variant="seamless">
-      <form
-        className="space-y-6"
-        noValidate
-        onSubmit={handleSubmit(() => {
-          if (!hasChanged) return;
-          reset({ value: normalized });
-          toast.success(successMessage);
-        })}
-      >
-        <Field data-invalid={Boolean(errors.value)}>
-          <FieldLabel>{label}</FieldLabel>
-          <Input
-            {...register("value")}
-            inputMode={inputMode}
-            aria-invalid={errors.value ? true : undefined}
-          />
-          <FieldError errors={[errors.value]} />
-        </Field>
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            variant="outline"
-            size="lg"
-            disabled={!hasChanged || !isValid}
-          >
-            <IoSave aria-hidden />
-            {saveLabel}
-          </Button>
-        </div>
-      </form>
-    </ComponentCard>
-  );
-}
-
-export default function SendingSettings() {
+export default function SendingSettings({ settings, mailboxCount, onSaved }: {
+  settings: MailboxSettings; mailboxCount: number; onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState<"limit" | "cooldown">();
+  async function save(event: FormEvent<HTMLFormElement>, section: "limit" | "cooldown") {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const next = { ...settings };
+    for (const field of ["dailyLimit", "cooldownMin", "cooldownMax"] as const) {
+      if (form.has(field)) next[field] = Number(form.get(field));
+    }
+    if (next.cooldownMin > next.cooldownMax) {
+      toast.error("Minimum cooldown must be at most the maximum.");
+      return;
+    }
+    setBusy(section);
+    try {
+      await mailboxRequest("/settings", "PATCH", next);
+      toast.success(section === "limit" ? "Sending limit saved." : "Cooldown range saved.");
+      onSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save mailbox settings.");
+    } finally { setBusy(undefined); }
+  }
   return (
     <div className="grid gap-6 md:grid-cols-2">
-      <SendingSettingCard
-        title="Mailbox Sending Limit"
-        label="Sending Limit"
-        initialValue="500"
-        schema={sendingLimit}
-        inputMode="numeric"
-        saveLabel="Save Limit"
-        successMessage="Mailbox sending limit saved."
-      />
-      <SendingSettingCard
-        title="Cooldown Intervals"
-        label="Intervals (seconds)"
-        initialValue="30, 60, 90"
-        schema={cooldownIntervals}
-        saveLabel="Save Intervals"
-        successMessage="Cooldown intervals saved."
-      />
+      <ComponentCard title={<>Mailbox Sending Limit <span className="ms-1 inline-flex min-w-5 -translate-y-1 items-center justify-center rounded-full bg-orange-400 px-1.5 text-xs font-semibold text-gray-950 tabular-nums ring-2 ring-orange-400/20 dark:ring-orange-400/30">{(mailboxCount * settings.dailyLimit).toLocaleString()}<span className="sr-only"> total emails per day</span></span></>} variant="seamless">
+        <form className="space-y-5" onSubmit={(event) => void save(event, "limit")}>
+          <Field>
+            <FieldLabel htmlFor="daily-limit" className="pointer-events-none opacity-0 max-md:sr-only">Daily limit per mailbox</FieldLabel>
+            <Input id="daily-limit" name="dailyLimit" type="number" required min={1} max={100000}
+              defaultValue={settings.dailyLimit} disabled={Boolean(busy)} />
+          </Field>
+          <div className="flex justify-end">
+            <Button type="submit" variant="outline" className="w-full md:w-36" disabled={Boolean(busy)} aria-busy={busy === "limit"} aria-label="Save Limit">{busy === "limit" ? <Spinner /> : "Save Limit"}</Button>
+          </div>
+        </form>
+      </ComponentCard>
+      <ComponentCard title="Cooldown Range" variant="seamless">
+        <form className="space-y-5" onSubmit={(event) => void save(event, "cooldown")}>
+          <div className="grid grid-cols-2 gap-4">
+            <Field>
+              <FieldLabel htmlFor="cooldown-min">Min (seconds)</FieldLabel>
+              <Input id="cooldown-min" name="cooldownMin" type="number" required min={30} max={90}
+                defaultValue={settings.cooldownMin} disabled={Boolean(busy)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="cooldown-max">Max (seconds)</FieldLabel>
+              <Input id="cooldown-max" name="cooldownMax" type="number" required min={30} max={90}
+                defaultValue={settings.cooldownMax} disabled={Boolean(busy)} />
+            </Field>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" variant="outline" className="w-full md:w-36" disabled={Boolean(busy)} aria-busy={busy === "cooldown"} aria-label="Save Range">{busy === "cooldown" ? <Spinner /> : "Save Range"}</Button>
+          </div>
+        </form>
+      </ComponentCard>
     </div>
   );
 }

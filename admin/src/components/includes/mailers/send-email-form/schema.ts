@@ -1,8 +1,9 @@
-import { templates } from "@/components/includes/mail-profiles/management/modals/template/data";
+import type { MailProfileData } from "@/components/includes/mail-profiles/management/data";
+import { subjectFields, subjectLimit } from "@/components/includes/mail-profiles/management/modals/subject/schema";
 import { z } from "zod";
 import { otherOption } from "./data";
 
-export const composeSchema = z
+export const composeSchema = (templates: MailProfileData["templates"] = [], subjects: MailProfileData["subjects"] = []) => z
   .object({
     profile: z.string(),
     recipient: z
@@ -11,12 +12,11 @@ export const composeSchema = z
       .email("Enter a valid recipient email address."),
     template: z.string().min(1, "Select a template."),
     senderName: z.string().min(1, "Select a from name."),
-    senderEmail: z.string().min(1, "Select a from email address."),
     subject: z.string().min(1, "Select a subject."),
-    replyTo: z.string(),
     customName: z.string().trim(),
     customSubject: z.string().trim(),
     fields: z.record(z.string(), z.string()),
+    subjectFields: z.record(z.string(), z.string()),
   })
   .superRefine((values, ctx) => {
     if (values.senderName === otherOption && !values.customName) {
@@ -37,12 +37,19 @@ export const composeSchema = z
       });
     }
 
-    for (const field of templates[values.template]?.fields ?? []) {
-      const value = values.fields[field.key]?.trim() ?? "";
+    const selectedSubject = subjects.find(({ id }) => id === values.subject);
+    const groups = [
+      { name: "fields", definitions: templates.find(({ id }) => id === values.template)?.fields ?? [] },
+      { name: "subjectFields", definitions: subjectFields(selectedSubject) },
+    ] as const;
+    for (const { name, definitions } of groups) for (const field of definitions) {
+      const value = values[name][field.key]?.trim() ?? "";
       const limit = Number(field.maxCharacters);
       let message: string | undefined;
       if (!value) {
         if (field.required) message = "This field is required.";
+      } else if (name === "subjectFields" && /[\r\n]/.test(value)) {
+        message = "Use a single line.";
       } else if (limit && value.length > limit) {
         message = `Use at most ${limit} characters.`;
       } else if (
@@ -64,8 +71,13 @@ export const composeSchema = z
         message = "Enter a valid date.";
       }
       if (message)
-        ctx.addIssue({ code: "custom", path: ["fields", field.key], message });
+        ctx.addIssue({ code: "custom", path: [name, field.key], message });
+    }
+    const rendered = selectedSubject?.subject.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_, key: string) =>
+      Object.hasOwn(values.subjectFields, key) ? values.subjectFields[key].trim() : "");
+    if (rendered && rendered.length > subjectLimit) {
+      ctx.addIssue({ code: "custom", path: ["subject"], message: "The completed subject exceeds 78 characters." });
     }
   });
 
-export type ComposeFormData = z.infer<typeof composeSchema>;
+export type ComposeFormData = z.infer<ReturnType<typeof composeSchema>>;

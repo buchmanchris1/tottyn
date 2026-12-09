@@ -1,3 +1,7 @@
+export function shakeInvalidForm(form: HTMLFormElement) {
+  requestAnimationFrame(() => shakeInvalidInputs(form.querySelectorAll('[aria-invalid="true"]')));
+}
+
 export function shakeInvalidInputs(inputs: Iterable<Element>) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 

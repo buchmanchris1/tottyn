@@ -22,12 +22,29 @@ CREATE TABLE IF NOT EXISTS tottyn_scraper.batch (
   lease_until timestamptz
 );
 
+ALTER TABLE tottyn_scraper.batch
+  ADD COLUMN IF NOT EXISTS active_seconds double precision,
+  ADD COLUMN IF NOT EXISTS running_since timestamptz;
+
+UPDATE tottyn_scraper.batch
+SET active_seconds = CASE WHEN state = 'running' THEN 0
+    ELSE GREATEST(0, COALESCE(EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at)), 0)) END,
+    running_since = CASE WHEN state = 'running' THEN COALESCE(started_at, now()) END
+WHERE active_seconds IS NULL;
+
+ALTER TABLE tottyn_scraper.batch
+  ALTER COLUMN active_seconds SET DEFAULT 0,
+  ALTER COLUMN active_seconds SET NOT NULL;
+
 CREATE TABLE IF NOT EXISTS tottyn_scraper.review (
   batch_id uuid NOT NULL,
   serial_number text NOT NULL,
   reason text NOT NULL,
+  initially_failed boolean,
   PRIMARY KEY (batch_id, serial_number)
 );
+
+ALTER TABLE tottyn_scraper.review ADD COLUMN IF NOT EXISTS initially_failed boolean;
 
 CREATE TABLE IF NOT EXISTS tottyn_scraper.leads (
   serial_number text PRIMARY KEY,

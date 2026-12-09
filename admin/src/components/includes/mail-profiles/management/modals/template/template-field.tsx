@@ -10,10 +10,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { IoTrash as TrashBinIcon } from "react-icons/io5";
-import { useId } from "react";
+import { IoPencil, IoTrash as TrashBinIcon } from "react-icons/io5";
+import { useId, useState } from "react";
 import {
   Controller,
+  useWatch,
   type Control,
   type FieldErrors,
   type UseFormRegister,
@@ -26,6 +27,8 @@ interface TemplateFieldProps {
   control: Control<TemplateFormData>;
   errors: FieldErrors<TemplateFormData>["fields"];
   onRemove: () => void;
+  added: boolean;
+  onAdd: () => Promise<boolean>;
 }
 
 export default function TemplateField({
@@ -34,16 +37,32 @@ export default function TemplateField({
   control,
   errors,
   onRemove,
+  added,
+  onAdd,
 }: TemplateFieldProps) {
   const requiredId = useId();
   const error = errors?.[index];
+  const [editing, setEditing] = useState(false);
+  const expanded = !added || editing || Boolean(error);
+  const label = useWatch({ control, name: `fields.${index}.label` });
+
+  async function confirm() {
+    if (await onAdd()) setEditing(false);
+  }
 
   return (
     <Card size="sm" className="gap-3 bg-gray-50 dark:bg-gray-900">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-          Field {index + 1}
+          {expanded ? `Field ${index + 1}` : label}
         </h4>
+        <div className="flex items-center gap-2">
+          {!expanded && (
+            <Button type="button" variant="outline" size="icon-xs" aria-label={`Edit field ${index + 1}`}
+              aria-expanded={false} onClick={() => setEditing(true)}>
+              <IoPencil className="size-4" />
+            </Button>
+          )}
         <Button
           type="button"
           variant="outline"
@@ -51,9 +70,11 @@ export default function TemplateField({
           onClick={onRemove}
           aria-label={`Delete field ${index + 1}`}
         >
-          <TrashBinIcon size={20} className="size-4" />
+          <TrashBinIcon size={20} className="size-4 text-red-600 dark:text-red-400" />
         </Button>
+        </div>
       </div>
+      {expanded && <>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field data-invalid={Boolean(error?.key)}>
           <FieldLabel className="mb-1.5 block">
@@ -118,6 +139,7 @@ export default function TemplateField({
           <FieldError errors={[error?.maxCharacters]} />
         </Field>
       </div>
+      <div className="flex items-center justify-between gap-3">
       <Controller
         name={`fields.${index}.required`}
         control={control}
@@ -132,6 +154,11 @@ export default function TemplateField({
           </Field>
         )}
       />
+        <Button type="button" variant="outline" size="sm" className="w-20" onClick={() => void confirm()}>
+          {editing ? "Save" : "Add"}
+        </Button>
+      </div>
+      </>}
     </Card>
   );
 }

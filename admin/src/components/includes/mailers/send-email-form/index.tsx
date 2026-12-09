@@ -1,84 +1,129 @@
 "use client";
 
 import ComponentCard from "@/components/common/component-card";
-import { templates } from "@/components/includes/mail-profiles/management/modals/template/data";
+import PageUnavailable from "@/components/common/page-unavailable";
+import { subjectFields } from "@/components/includes/mail-profiles/management/modals/subject/schema";
+import { useMailProfiles } from "@/components/includes/mail-profiles/use-mail-profiles";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { IoSend as SendIcon } from "react-icons/io5";
 import { useState } from "react";
+import Link from "next/link";
+import toast from "react-hot-toast";
+import { shakeInvalidInputs } from "@/utils/shake-invalid-inputs";
+import { Spinner } from "@/components/ui/spinner";
+import { mailboxRequest, type MailboxData } from "@/components/includes/developer/mail-infrastructure/data";
 import { useForm, useWatch } from "react-hook-form";
 import ComposeSelect from "./compose-select";
 import {
   composeSettings,
-  getOptions,
-  getProfileValue,
   otherOption,
 } from "./data";
 import { composeSchema, type ComposeFormData } from "./schema";
 import TemplateInput from "./template-input";
+import { SendEmailSkeleton } from "../mailer-skeleton";
 
 export default function SendEmailForm() {
-  const [previewSubmitted, setPreviewSubmitted] = useState(false);
+  const { data, failed, refresh } = useMailProfiles();
+  const [queued, setQueued] = useState(false);
   const {
     control,
     register,
     handleSubmit,
     setValue,
     clearErrors,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<ComposeFormData>({
-    resolver: zodResolver(composeSchema),
+    resolver: zodResolver(composeSchema(data?.templates, data?.subjects)),
     defaultValues: {
       profile: "",
       recipient: "",
       template: "",
       senderName: "",
-      senderEmail: "",
       subject: "",
-      replyTo: "",
       customName: "",
       customSubject: "",
       fields: {},
+      subjectFields: {},
     },
   });
   const [template, senderName, subject] = useWatch({
     control,
     name: ["template", "senderName", "subject"],
   });
-  const fields = templates[template]?.fields ?? [];
+  const fields = data?.templates.find(({ id }) => id === template)?.fields ?? [];
 
   function clearTemplateFields() {
     setValue("fields", {});
     clearErrors("fields");
   }
 
+  const subjectInputs = subjectFields(data?.subjects.find(({ id }) => id === subject));
+
+  function clearSubjectFields() {
+    setValue("subjectFields", {});
+    clearErrors("subjectFields");
+  }
+
   function applyProfile(id: string) {
-    const profile = getOptions("profiles").find((entry) => entry.id === id);
+    const profile = data?.profiles.find((entry) => entry.id === id);
     clearTemplateFields();
-    for (const { name, profileField, tab } of composeSettings) {
-      setValue(name, getProfileValue(profile, profileField, tab));
+    clearSubjectFields();
+    for (const { name } of composeSettings) {
+      setValue(name, profile?.[name] ?? "");
       clearErrors(name);
     }
     clearErrors(["customName", "customSubject"]);
-    setPreviewSubmitted(false);
+    setQueued(false);
   }
+
+  async function sendTest(values: ComposeFormData) {
+    if (!data || data.templates.find(({ id }) => id === values.template)?.name !== "Test" ||
+      data["sender-names"].find(({ id }) => id === values.senderName)?.name !== "Test" ||
+      data.subjects.find(({ id }) => id === values.subject)?.name !== "Test") {
+      toast.error("Select the Test profile to send an SMTP test.");
+      return;
+    }
+    try {
+      const { accounts } = await mailboxRequest<MailboxData>();
+      const account = accounts.find(({ email }) => email.toLowerCase() === values.recipient.toLowerCase());
+      if (!account) {
+        toast.error("Enter the address of a configured SMTP mailbox.");
+        return;
+      }
+      await mailboxRequest("/account/" + account.id + "/test", "POST");
+      setQueued(true);
+      toast.success("SMTP test queued.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not queue the SMTP test.");
+    }
+  }
+
+  if (failed) return <PageUnavailable page="Mail settings" onRetry={refresh} />;
+  if (!data) return <SendEmailSkeleton />;
 
   return (
     <ComponentCard title="Send Email" variant="seamless">
       <form
         className="space-y-6"
         noValidate
-        onChange={() => setPreviewSubmitted(false)}
-        onSubmit={handleSubmit(() => setPreviewSubmitted(true))}
+        onChange={() => setQueued(false)}
+        onSubmit={(event) => {
+          const form = event.currentTarget;
+          void handleSubmit(sendTest, () => {
+            requestAnimationFrame(() => shakeInvalidInputs(form.querySelectorAll('[aria-invalid="true"]')));
+          })(event);
+        }}
       >
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
           <ComposeSelect
             control={control}
+            className="lg:col-span-2"
             name="profile"
             label="Profile"
-            options={getOptions("profiles")}
+            options={data.profiles}
             optional
             onChange={applyProfile}
           />
@@ -88,9 +133,9 @@ export default function SendEmailForm() {
             const showCustom =
               (name === "senderName" && senderName === otherOption) ||
               (name === "subject" && subject === otherOption);
-            const options = getOptions(tab);
+            const options = data[tab];
             return (
-              <div key={name} className="space-y-3">
+              <div key={name} className={name === "subject" ? "space-y-3 lg:col-span-3" : "space-y-3 lg:col-span-2"}>
                 <ComposeSelect
                   control={control}
                   name={name}
@@ -100,12 +145,16 @@ export default function SendEmailForm() {
                       ? [...options, { id: otherOption, name: "Other" }]
                       : options
                   }
-                  optional={name === "replyTo"}
                   onChange={() => {
-                    setPreviewSubmitted(false);
+                    setQueued(false);
                     if (name === "template") clearTemplateFields();
+                    if (name === "subject") clearSubjectFields();
                   }}
                 />
+                {name === "subject" && subjectInputs.map((field) => (
+                  <TemplateInput key={subject + field.key} group="subjectFields" field={field}
+                    register={register} error={errors.subjectFields?.[field.key]} />
+                ))}
                 {custom && showCustom && (
                   <Field data-invalid={Boolean(errors[custom])}>
                     <FieldLabel htmlFor={custom}>
@@ -123,14 +172,13 @@ export default function SendEmailForm() {
               </div>
             );
           })}
-          <Field data-invalid={Boolean(errors.recipient)}>
+          <Field className="lg:col-span-3" data-invalid={Boolean(errors.recipient)}>
             <FieldLabel htmlFor="compose-recipient">
-              To Email <span className="text-red-500">*</span>
+              To <span className="text-red-500">*</span>
             </FieldLabel>
             <Input
               id="compose-recipient"
               type="email"
-              placeholder="recipient@example.com"
               {...register("recipient")}
               required
               aria-invalid={Boolean(errors.recipient)}
@@ -156,17 +204,16 @@ export default function SendEmailForm() {
           </section>
         )}
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {previewSubmitted && (
+          {queued && (
             <p
               role="status"
               className="text-sm text-gray-500 dark:text-gray-400"
             >
-              Form validated. Email delivery is pending backend integration.
+              Check the test status in <Link href="/developer/mail-infrastructure" className="text-brand-600 underline dark:text-brand-400">Mail Infrastructure</Link>.
             </p>
           )}
-          <Button type="submit" variant="outline" size="lg">
-            <SendIcon aria-hidden />
-            Send Email
+          <Button type="submit" variant="outline" size="lg" className="w-40" disabled={isSubmitting || queued} aria-busy={isSubmitting} aria-label="Send Email">
+            {isSubmitting ? <Spinner /> : <><SendIcon aria-hidden />Send Email</>}
           </Button>
         </div>
       </form>

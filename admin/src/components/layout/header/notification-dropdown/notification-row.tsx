@@ -62,9 +62,25 @@ export default function NotificationRow({ item }: NotificationRowProps) {
         <Icon aria-hidden="true" className="size-5" />
       </span>
       <span className="block min-w-0 flex-1 text-start">
-        <span className="block text-sm text-gray-800 dark:text-white/90">
-          {item.message}
-        </span>
+        {item.title && (
+          <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+            {item.title}
+          </span>
+        )}
+        {item.message && (
+          <span className="block text-sm text-gray-800 dark:text-white/90">
+            {item.message}
+          </span>
+        )}
+        {!!item.metrics?.length && (
+          <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600 dark:text-gray-300">
+            {item.metrics.map(([label, value]) => (
+              <span key={label}>
+                {label} <strong className="font-semibold tabular-nums text-gray-800 dark:text-white/90">{value}</strong>
+              </span>
+            ))}
+          </span>
+        )}
         <time
           className="mt-1 block text-xs text-gray-500 dark:text-gray-400"
           dateTime={item.timestamp}

@@ -86,18 +86,21 @@ export default function UploadCard({
               </p>
               <p className="text-xs capitalize text-gray-500 dark:text-gray-400">{status}</p>
             </div>
-            <CheckCircleIcon className="size-5 shrink-0 text-green-600 dark:text-green-400" />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              onClick={onRemove}
-              disabled={running || uploading || status !== "ready"}
-              aria-label="Remove file"
-              aria-busy={removing}
-            >
-              {removing ? <Spinner aria-hidden="true" /> : <TrashBinIcon size={20} className="size-4" />}
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <CheckCircleIcon className="size-5 shrink-0 text-green-600 dark:text-green-400" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                onClick={onRemove}
+                disabled={running || uploading || (status !== "ready" && status !== "complete")}
+                aria-label="Remove file"
+                aria-busy={removing}
+              >
+                {removing ? <Spinner aria-hidden="true" /> : <TrashBinIcon className="size-5" />}
+              </Button>
+            </div>
           </div>
         )}
       </div>

@@ -1,6 +1,8 @@
 "use client";
 
+import { shakeInvalidForm } from "@/utils/shake-invalid-inputs";
 import FormDialogContent from "@/components/common/form-dialog-content";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -15,66 +17,36 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
-import { managementTabs } from "../../data";
-import type { ManagementRow, ProfileField } from "../../types";
+import { profileFields, type MailProfileData, type ProfileForm } from "../../data";
 
 const profileSchema = z.object({
-  name: z.string().trim().min(1, "Enter a profile name."),
+  name: z.string().trim().min(1, "Enter a profile name.").max(160),
   template: z.string(),
   senderName: z.string(),
-  senderEmail: z.string(),
   subject: z.string(),
-  replyTo: z.string(),
 });
 
-type ProfileForm = z.infer<typeof profileSchema>;
-
-const settings = [
-  { name: "template", label: "Template", tab: "templates" },
-  { name: "senderName", label: "Sender Name", tab: "sender-names" },
-  { name: "senderEmail", label: "Sender Email", tab: "sender-emails" },
-  { name: "subject", label: "Subject", tab: "subjects" },
-  { name: "replyTo", label: "Reply-To Address", tab: "reply-to" },
-] as const satisfies readonly {
-  name: Exclude<keyof ProfileForm, "name">;
-  label: ProfileField;
-  tab: string;
-}[];
-
-const dropdowns = settings.map((setting) => ({
-  ...setting,
-  options: managementTabs.find((tab) => tab.id === setting.tab)?.rows ?? [],
-}));
-
 interface MailProfileDialogProps {
-  profile?: ManagementRow;
+  profile?: ProfileForm;
+  data: MailProfileData;
   onClose: () => void;
+  onSave: (values: ProfileForm) => Promise<void>;
 }
 
 export default function MailProfileDialog({
   profile,
+  data,
   onClose,
+  onSave,
 }: MailProfileDialogProps) {
-  const defaultValues: ProfileForm = {
-    name: profile?.name ?? "",
-    template: "",
-    senderName: "",
-    senderEmail: "",
-    subject: "",
-    replyTo: "",
-  };
-  const configuredFields = Array.isArray(profile?.detail) ? profile.detail : [];
-
-  for (const { name, label, options } of dropdowns) {
-    if (configuredFields.includes(label))
-      defaultValues[name] = options[0]?.id ?? "";
-  }
+  const defaultValues = profile ?? { name: "", template: "", senderName: "", subject: "" };
+  const dropdowns = profileFields.map((field) => ({ ...field, options: data[field.tab] }));
 
   const {
     register,
     control,
     handleSubmit,
-    formState: { errors, isValid },
+    formState: { isSubmitting, errors },
   } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
     mode: "onChange",
@@ -85,7 +57,7 @@ export default function MailProfileDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !isSubmitting) onClose();
       }}
     >
       <FormDialogContent
@@ -93,7 +65,10 @@ export default function MailProfileDialog({
       >
         <form
           noValidate
-          onSubmit={handleSubmit(() => onClose())}
+          onSubmit={(event) => {
+            const formElement = event.currentTarget;
+            void handleSubmit(onSave, () => shakeInvalidForm(formElement))(event);
+          }}
           className="mt-4 space-y-6"
         >
           <Field data-invalid={Boolean(errors.name)}>
@@ -111,7 +86,7 @@ export default function MailProfileDialog({
 
           <div className="grid gap-4 sm:grid-cols-2">
             {dropdowns.map(({ name, label, options }) => (
-              <Field key={name}>
+              <Field key={name} className={name === "subject" ? "sm:col-span-2" : undefined}>
                 <FieldLabel
                   id={`mail-profile-${name}-label`}
                   className="mb-1.5 block"
@@ -126,7 +101,7 @@ export default function MailProfileDialog({
                       value={field.value}
                       onValueChange={(value) => field.onChange(value ?? "")}
                       items={[
-                        { value: "", label: "Undefined" },
+                        { value: "", label: "None" },
                         ...options.map((option) => ({
                           value: option.id,
                           label: option.name,
@@ -141,7 +116,7 @@ export default function MailProfileDialog({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="">Undefined</SelectItem>
+                        <SelectItem value="">None</SelectItem>
                         {options.map((option) => (
                           <SelectItem key={option.id} value={option.id}>
                             {option.name}
@@ -158,13 +133,13 @@ export default function MailProfileDialog({
           <DialogFooter variant="form">
             <DialogClose
               render={
-                <Button type="button" variant="outline">
+                <Button type="button" variant="outline" disabled={isSubmitting}>
                   Close
                 </Button>
               }
             />
-            <Button type="submit" disabled={!isValid}>
-              {profile ? "Save Changes" : "Add Mail Profile"}
+            <Button type="submit" className="w-full sm:w-32" aria-label="Save" disabled={isSubmitting} aria-busy={isSubmitting}>
+              {isSubmitting ? <Spinner /> : "Save"}
             </Button>
           </DialogFooter>
         </form>

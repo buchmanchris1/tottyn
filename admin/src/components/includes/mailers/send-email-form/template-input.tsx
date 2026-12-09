@@ -9,6 +9,7 @@ interface TemplateInputProps {
   field: TemplateFieldData;
   register: UseFormRegister<ComposeFormData>;
   error?: FormError;
+  group?: "fields" | "subjectFields";
 }
 
 const inputTypes = {
@@ -24,10 +25,11 @@ export default function TemplateInput({
   field,
   register,
   error,
+  group = "fields",
 }: TemplateInputProps) {
-  const id = `compose-template-${field.key}`;
+  const id = `compose-${group}-${field.key}`;
   const props = {
-    ...register(`fields.${field.key}`),
+    ...register(`${group}.${field.key}`),
     id,
     required: field.required,
     "aria-invalid": Boolean(error),

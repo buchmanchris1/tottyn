@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
 type Resource = "batch" | "leads";
+export const scraperNotificationsChanged = "tottyn:scraper-notifications-changed";
 
 export class ScraperRequestError extends Error {
   constructor(message: string, readonly fields: string[]) {

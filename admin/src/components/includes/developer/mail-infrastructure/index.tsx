@@ -1,101 +1,122 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import toast from "react-hot-toast";
+import Image from "next/image";
+import { Badge } from "@/components/ui/badge";
+import { IoFlask, IoMail } from "react-icons/io5";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
-import PreviewPasswordCell from "@/components/common/record-management/preview-password-cell";
-import RecordDialog from "@/components/common/record-management/record-dialog";
+import PageUnavailable from "@/components/common/page-unavailable";
 import SettingsTable from "@/components/common/record-management/settings-table";
-import type { SettingsRecord } from "@/components/common/record-management/types";
+import type { SettingsSection } from "@/components/common/record-management/types";
 import { Button } from "@/components/ui/button";
-import { IoFlask } from "react-icons/io5";
-import { useState } from "react";
-import { smtpSettings } from "./data";
+import { Spinner } from "@/components/ui/spinner";
+import AccountDialog from "./account-dialog";
+import { mailboxRequest, type Mailbox, type MailboxData } from "./data";
+import MailInfrastructureSkeleton from "./skeleton";
+import SendingSettings from "./sending-settings";
+
+const testing = { label: "Testing", color: "warning" } as const;
+const statuses = {
+  queued: testing,
+  sending: testing,
+  passed: { label: "Live", color: "success" },
+  failed: { label: "Mailbox not working", color: "error" },
+  untested: { label: "Not tested", color: "gray" },
+} as const;
 
 export default function SmtpAccounts() {
-  const [rows, setRows] = useState(smtpSettings.rows);
-  const [editor, setEditor] = useState<{ record?: SettingsRecord }>();
-  const [pendingDelete, setPendingDelete] = useState<SettingsRecord>();
-  const [tested, setTested] = useState<Record<string, string>>({});
-  const section = { ...smtpSettings, rows };
+  const [data, setData] = useState<MailboxData>();
+  const [unavailable, setUnavailable] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [editor, setEditor] = useState<{ account?: Mailbox }>();
+  const [pendingDelete, setPendingDelete] = useState<Mailbox>();
+  const [busy, setBusy] = useState<string>();
+  const reload = () => setRefresh((value) => value + 1);
 
-  function save(record: SettingsRecord) {
-    setTested((current) => {
-      const next = { ...current };
-      delete next[record.id];
-      return next;
-    });
-    setRows((current) =>
-      current.some((row) => row.id === record.id)
-        ? current.map((row) => (row.id === record.id ? record : row))
-        : [...current, record],
-    );
-    setEditor(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        const snapshot = await mailboxRequest<MailboxData>("", "GET", undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        setData(snapshot);
+        setUnavailable(false);
+        if (snapshot.accounts.some(({ status }) => status === "queued" || status === "sending")) {
+          timer = setTimeout(load, 4000);
+        }
+      } catch {
+        if (!controller.signal.aborted) setUnavailable(true);
+      }
+    }
+    void load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [refresh]);
+
+  async function mutate(path: string, method: string, success: string) {
+    setBusy(path);
+    try {
+      await mailboxRequest(path, method);
+      toast.success(success);
+      if (method === "DELETE") setPendingDelete(undefined);
+      reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update the mailbox.");
+    } finally { setBusy(undefined); }
   }
 
+  if (unavailable) return <PageUnavailable page="Mail Infrastructure" onRetry={reload} />;
+  if (!data) return <MailInfrastructureSkeleton />;
+  const accounts = new Map(data.accounts.map((account) => [account.id, account]));
+  const section: SettingsSection = {
+    title: "SMTP Accounts", item: "SMTP Account",
+    fields: [{name:"name",label:"Name"},{name:"email",label:"Email"}],
+    rows: data.accounts.map((account) => ({ ...account, provider: /^zoho(?: mail| workplace)?$/i.test(account.provider) ? "Zoho" : account.provider, role: "" })),
+  };
   return (
     <>
       <SettingsTable
+        addButtonLabel="Add SMTP"
         extraColumns={[
-          {
-            label: "Password",
-            render: () => (
-              <PreviewPasswordCell
-                sample="sample-smtp-password"
-                label="SMTP password"
-              />
-            ),
-          },
-          {
-            label: "Status",
-            render: (row) => tested[row.id] ?? "Not tested",
-          },
+          { label: "Provider", before: "name", render: ({ provider }) => {
+            const key = provider.toLowerCase();
+            if (key === "zoho") return <Image src="/images/zoho.svg" alt={provider} width={56} height={20} className="h-auto w-14" />;
+            if (key === "gmail") return <Image src="/images/gmail.svg" alt={provider} width={28} height={28} className="size-7" />;
+            return <IoMail role="img" aria-label={provider} className="size-8" />;
+          } },
+          { label: "Status", render: ({ id }) => {
+            const account = accounts.get(id);
+            const { label, color } = statuses[account?.status ?? "untested"];
+            return <div title={account?.testMessage ?? undefined}>
+              <Badge color={color} size="sm" className="rounded-full">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                {label}
+              </Badge>
+              {account?.testMessage && <span className="mt-1 block max-w-64 text-xs text-red-600 dark:text-red-400">{account.testMessage}</span>}
+            </div>;
+          } },
         ]}
-        renderExtraAction={(row) => (
-          <Button
-            variant="outline"
-            size="icon-xs"
-            aria-label={`Test SMTP authentication for ${row.name}`}
-            title="Test SMTP authentication (mock)"
-            onClick={() =>
-              setTested((current) => ({
-                ...current,
-                [row.id]: row.passwordConfigured
-                  ? "Passed (mock)"
-                  : "Failed (mock)",
-              }))
-            }
-          >
-            <IoFlask className="size-5 text-purple-600 dark:text-purple-400" />
-          </Button>
-        )}
+        renderExtraAction={({ id, name }) => {
+          const path = "/account/" + id + "/test";
+          const status = accounts.get(id)?.status;
+          return <Button variant="outline" size="icon-xs" disabled={Boolean(busy) || status === "queued" || status === "sending"}
+            aria-label={`Send a test to ${name}`} title="Send a test email to this mailbox"
+            onClick={() => void mutate(path, "POST", "Test email queued.")}>
+            {busy === path || status === "sending" ? <Spinner /> : <IoFlask className="size-5 text-purple-600 dark:text-purple-400" />}
+          </Button>;
+        }}
         section={section}
-        onEdit={(record) => setEditor({ record })}
-        onDelete={setPendingDelete}
+        onEdit={(record) => setEditor({ account: record ? accounts.get(record.id) : undefined })}
+        onDelete={(record) => setPendingDelete(accounts.get(record.id))}
       />
-      {editor && (
-        <RecordDialog
-          section={section}
-          record={editor.record}
-          onClose={() => setEditor(undefined)}
-          onSave={save}
-        />
-      )}
-      {pendingDelete && (
-        <ConfirmationDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setPendingDelete(undefined);
-          }}
-          title={`Delete "${pendingDelete.name}"?`}
-          description="This removes the account from the current preview."
-          confirmLabel="Confirm Delete"
-          onConfirm={() => {
-            setRows((current) =>
-              current.filter((row) => row.id !== pendingDelete.id),
-            );
-            setPendingDelete(undefined);
-          }}
-        />
-      )}
+      <SendingSettings settings={data.settings} mailboxCount={data.accounts.length} onSaved={reload} />
+      {editor && <AccountDialog account={editor.account} onClose={() => setEditor(undefined)}
+        onSaved={() => { setEditor(undefined); reload(); }} />}
+      {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !busy) setPendingDelete(undefined); }}
+        title={`Delete "${pendingDelete.name}"?`} description="This removes the saved SMTP account and its test history."
+        pending={Boolean(busy)} confirmLabel="Delete Account"
+        onConfirm={() => void mutate("/account/" + pendingDelete.id, "DELETE", "SMTP account deleted.")} />}
     </>
   );
 }

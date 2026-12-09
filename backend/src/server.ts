@@ -3,6 +3,7 @@ import { createApp } from "./app.ts";
 import { env } from "./config/env.ts";
 import { postgres, redis } from "./services/connections.ts";
 import { log } from "./utils/logger.ts";
+import { mailboxKey, runMailboxQueue } from "./services/mailboxes.ts";
 import { runScraper } from "./services/scraper-worker.ts";
 import { runMobilePush } from "./services/mobile-push-worker.ts";
 
@@ -62,6 +63,7 @@ try {
     });
     server.listen(env.port, () => {
       const workers = [runScraper(redis, workerAbort.signal)];
+      if (mailboxKey()) workers.push(runMailboxQueue(workerAbort.signal));
       if (process.env.MOBILE_PUSH_ENABLED === "1") workers.push(runMobilePush(workerAbort.signal));
       worker = Promise.all(workers).then(() => undefined);
       log("info", "server_listening", { port: env.port });

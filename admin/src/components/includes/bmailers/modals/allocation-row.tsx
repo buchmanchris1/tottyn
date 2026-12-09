@@ -13,12 +13,12 @@ import { IoTrash as TrashIcon } from "react-icons/io5";
 import { Controller, useWatch, type UseFormReturn } from "react-hook-form";
 import {
   allowsCustomOption,
-  getOptions,
   otherOption,
   type Campaign,
 } from "../data";
 
 interface AllocationRowProps {
+  options: { id: string; name: string }[];
   category: Campaign["allocations"][number]["category"];
   label: string;
   index: number;
@@ -31,6 +31,7 @@ interface AllocationRowProps {
 
 export default function AllocationRow({
   category,
+  options,
   label,
   index,
   form,
@@ -48,7 +49,6 @@ export default function AllocationRow({
   const option = useWatch({ control, name: `${path}.option` });
   const useRemaining = useWatch({ control, name: `${path}.remaining` });
   const error = errors.allocations?.[index];
-  const options = getOptions(category);
   const allowCustom = allowsCustomOption(category);
   const choices = allowCustom
     ? [...options, { id: otherOption, name: "Other" }]

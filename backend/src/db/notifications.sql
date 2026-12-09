@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS tottyn_notifications.items (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE tottyn_notifications.items
+  ADD COLUMN IF NOT EXISTS title text,
+  ADD COLUMN IF NOT EXISTS metrics jsonb;
+
 CREATE TABLE IF NOT EXISTS tottyn_notifications.reads (
   user_id uuid NOT NULL REFERENCES tottyn_auth.users(id) ON DELETE CASCADE,
   notification_id bigint NOT NULL REFERENCES tottyn_notifications.items(id) ON DELETE CASCADE,
@@ -21,59 +25,78 @@ CREATE OR REPLACE FUNCTION tottyn_notifications.scraper_milestones() RETURNS tri
 LANGUAGE plpgsql AS $$
 DECLARE
   event_prefix text := 'scraper:' || NEW.id::text || ':';
-  processed integer := NEW.total - cardinality(NEW.pending);
+  remaining integer := cardinality(NEW.pending);
+  processed integer := NEW.total - remaining;
+  minutes_left integer := CASE WHEN remaining = 0 THEN 0 ELSE ceil(remaining * 4.0 / 60)::integer END;
+  duration text := CASE WHEN NEW.active_seconds < 60
+    THEN format('%s sec', floor(NEW.active_seconds)::integer)
+    ELSE format('%s min', round(NEW.active_seconds / 60)::integer) END;
   needs_review integer;
+  event text;
+  severity text := 'info';
+  heading text;
+  summary text := '';
+  figures jsonb := '[]';
 BEGIN
-  IF NEW.state = 'running' AND OLD.state = 'ready' AND NEW.id = OLD.id THEN
-    INSERT INTO tottyn_notifications.items(event_key, kind, message, href)
-    VALUES (event_prefix || 'started', 'info',
-      format('I started checking %s records. I expect it to take about %s min.',
-        NEW.total, greatest(1, ceil(NEW.total * 4.0 / 60)::integer)), '/scraper')
-    ON CONFLICT (event_key) DO NOTHING;
-  END IF;
+  IF NEW.id <> OLD.id THEN RETURN NEW; END IF;
 
-  IF NEW.id = OLD.id AND NEW.state <> 'complete' AND NEW.total > 1
-      AND processed * 2 >= NEW.total AND (OLD.total - cardinality(OLD.pending)) * 2 < OLD.total THEN
-    INSERT INTO tottyn_notifications.items(event_key, kind, message, href)
-    VALUES (event_prefix || 'halfway', 'info',
-      format('I’ve reached 50%%. %s of %s records checked.', processed, NEW.total), '/scraper')
-    ON CONFLICT (event_key) DO NOTHING;
-  END IF;
-
-  IF NEW.state = 'stopped' AND OLD.state = 'running' THEN
-    INSERT INTO tottyn_notifications.items(event_key, kind, message, href)
-    VALUES (event_prefix || 'paused', 'warning',
-      'Scraping was paused by an admin. You can resume from the Scraper page.', '/scraper')
-    ON CONFLICT (event_key) DO NOTHING;
-  END IF;
-
-  IF NEW.state = 'complete' AND OLD.state <> 'complete' THEN
-    IF NEW.failed = NEW.total THEN
-      INSERT INTO tottyn_notifications.items(event_key, kind, message, href)
-      VALUES (event_prefix || 'finished', 'error',
-        'I couldn’t finish the batch because the USPTO lookups failed. Open Scraper to review or retry them.', '/scraper')
-      ON CONFLICT (event_key) DO NOTHING;
-    ELSE
-      INSERT INTO tottyn_notifications.items(event_key, kind, message, href)
-      VALUES (event_prefix || 'finished', CASE WHEN NEW.failed > 0 THEN 'warning' ELSE 'success' END,
-        CASE WHEN NEW.failed > 0 THEN
-          format('I finished the batch. %s leads went to your pool and %s lookups failed.', NEW.matched, NEW.failed)
-        ELSE format('I finished checking %s records. Your Leads Pool received %s.', NEW.total, NEW.matched) END, '/scraper')
-      ON CONFLICT (event_key) DO NOTHING;
-
-    END IF;
-
-    -- The worker inserts the final review row after updating the batch in the same transaction.
+  IF NEW.state = 'running' AND OLD.state = 'ready' THEN
+    event := 'started';
+    heading := 'Scraping started';
+    figures := jsonb_build_array(
+      jsonb_build_array('Records', NEW.total),
+      jsonb_build_array('Estimated time', format('%s min', minutes_left)));
+  ELSIF NEW.state = 'stopped' AND OLD.state = 'running'
+      OR NEW.state = 'running' AND OLD.state = 'stopped' THEN
+    event := CASE WHEN NEW.state = 'stopped' THEN 'paused' ELSE 'resumed' END;
+    severity := CASE WHEN event = 'paused' THEN 'warning' ELSE 'info' END;
+    heading := CASE WHEN event = 'paused' THEN 'Scraping paused' ELSE 'Scraping resumed' END;
+    figures := jsonb_build_array(
+      jsonb_build_array('Remaining', remaining),
+      jsonb_build_array('Estimated time left', format('%s min', minutes_left)));
+  ELSIF NEW.state = 'complete' AND OLD.state <> 'complete' OR
+      NEW.state <> 'complete' AND NEW.total > 1 AND processed * 2 >= NEW.total
+      AND (OLD.total - cardinality(OLD.pending)) * 2 < OLD.total THEN
+    -- The worker writes the new review row after updating the batch.
     SELECT count(*)::integer + NEW.review - OLD.review + NEW.failed - OLD.failed
       INTO needs_review FROM tottyn_scraper.review WHERE batch_id = NEW.id;
-    IF needs_review > 0 THEN
-      INSERT INTO tottyn_notifications.items(event_key, kind, message, href)
-      VALUES (event_prefix || 'review', 'alert',
-        CASE WHEN needs_review = 1 THEN 'One lead needs your review.'
-        ELSE format('%s leads need your review.', needs_review) END, '/scraper')
-      ON CONFLICT (event_key) DO NOTHING;
+
+    IF NEW.state <> 'complete' THEN
+      event := 'halfway';
+      heading := 'Scraping reached 50%';
+      figures := jsonb_build_array(
+        jsonb_build_array('Checked', format('%s / %s', processed, NEW.total)),
+        jsonb_build_array('Leads', NEW.matched),
+        jsonb_build_array('Remaining', remaining),
+        jsonb_build_array('Needs review', needs_review));
+    ELSE
+      event := 'finished';
+      IF NEW.failed = NEW.total THEN
+        severity := 'error';
+        heading := 'Scraping failed';
+        summary := 'USPTO lookups failed. Review and retry.';
+      ELSE
+        severity := CASE WHEN NEW.failed > 0 THEN 'warning'
+          WHEN needs_review > 0 THEN 'alert' ELSE 'success' END;
+        heading := CASE WHEN NEW.failed > 0 THEN 'Scraping completed with issues'
+          ELSE 'Your leads are ready' END;
+        figures := jsonb_build_array(
+          jsonb_build_array('Total leads', format('%s / %s', NEW.matched, NEW.total)),
+          jsonb_build_array('Needs review', needs_review));
+        IF NEW.failed > 0 THEN
+          figures := figures || jsonb_build_array(jsonb_build_array('Failed lookups', NEW.failed));
+        END IF;
+        figures := figures || jsonb_build_array(jsonb_build_array('Duration', duration));
+      END IF;
     END IF;
   END IF;
+
+  IF event IS NOT NULL THEN
+    INSERT INTO tottyn_notifications.items(event_key, kind, title, message, metrics, href)
+    VALUES (event_prefix || event, severity, heading, summary, figures, '/scraper')
+    ON CONFLICT (event_key) DO NOTHING;
+  END IF;
+
   RETURN NEW;
 END;
 $$;

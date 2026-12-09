@@ -14,7 +14,7 @@ notificationsRouter.use(async (req, res, next) => {
 
 notificationsRouter.get("/", async (_req, res) => {
   const { rows } = await postgres.query(
-    `SELECT n.id::text, kind, message, href, created_at AS timestamp,
+    `SELECT n.id::text, kind, title, message, metrics, href, created_at AS timestamp,
        (r.notification_id IS NULL) AS unread
      FROM tottyn_notifications.items n
      LEFT JOIN tottyn_notifications.reads r ON r.notification_id=n.id AND r.user_id=$1

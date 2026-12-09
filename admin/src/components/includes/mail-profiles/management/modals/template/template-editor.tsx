@@ -9,14 +9,16 @@ import { ParagraphIndent } from "./paragraph-indent";
 
 interface TemplateEditorProps {
   initialText: string;
-  keys: string[];
+  fields: { key: string; label: string }[];
+  disabled?: boolean;
   invalid: boolean;
   onChange: (text: string) => void;
 }
 
 export default function TemplateEditor({
   initialText,
-  keys,
+  fields,
+  disabled,
   invalid,
   onChange,
 }: TemplateEditorProps) {
@@ -56,7 +58,7 @@ export default function TemplateEditor({
       className="min-w-0 overflow-hidden rounded-lg border border-gray-300 bg-white focus-within:border-brand-400 aria-invalid:border-red-500 dark:border-gray-700 dark:bg-gray-900 dark:focus-within:border-brand-500"
       aria-invalid={invalid}
     >
-      {editor && <EditorToolbar editor={editor} keys={keys} />}
+      {editor && <EditorToolbar editor={editor} fields={fields} disabled={disabled} />}
       <EditorContent editor={editor} className="min-h-48" />
     </div>
   );

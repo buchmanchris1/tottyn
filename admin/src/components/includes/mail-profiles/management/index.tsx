@@ -4,17 +4,17 @@ import ComponentCard from "@/components/common/component-card";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { IoAdd as PlusIcon, IoAlbums, IoArrowUndo, IoAt, IoDocumentText, IoPerson, IoText, IoTrash as TrashBinIcon } from "react-icons/io5";
+import { IoAlbums, IoDocumentText, IoPerson, IoText, IoTrash as TrashBinIcon } from "react-icons/io5";
 import { useState } from "react";
-import { managementTabs } from "./data";
+import { managementTableData, managementTabs, type MailProfileData } from "./data";
+import { profileRequest } from "../use-mail-profiles";
+import toast from "react-hot-toast";
 import ManagementTable from "./management-table";
 import MailProfileDialog from "./modals/mail-profile";
-import ReplyToDialog from "./modals/reply-to";
 import SenderNameDialog from "./modals/sender-name";
 import SubjectDialog from "./modals/subject";
 import type { SubjectFormData } from "./modals/subject/schema";
 import TemplateDialog from "./modals/template";
-import { templates } from "./modals/template/data";
 import type { TemplateFormData } from "./modals/template/schema";
 import type { ManagementRow } from "./types";
 
@@ -22,16 +22,13 @@ type Editor =
   | { type: "profile"; profile?: ManagementRow }
   | { type: "subject"; initialValues?: SubjectFormData }
   | { type: "sender-name"; initialName?: string }
-  | { type: "reply-to"; initialAddress?: string }
   | { type: "template"; initialValues?: TemplateFormData };
 
 const categoryIcons = {
   profiles: IoAlbums,
   templates: IoDocumentText,
   "sender-names": IoPerson,
-  "sender-emails": IoAt,
   subjects: IoText,
-  "reply-to": IoArrowUndo,
 };
 
 function CategoryLabel({ id, label }: { id: string; label: string }) {
@@ -44,48 +41,66 @@ function CategoryLabel({ id, label }: { id: string; label: string }) {
   );
 }
 
-export default function MailProfileManagement() {
-  const [category, setCategory] = useState(managementTabs[0]);
+export default function MailProfileManagement({ data, onUpdate }: { data: MailProfileData; onUpdate: () => void }) {
+  const [category, setCategory] = useState<(typeof managementTabs)[number]>(managementTabs[0]);
   const activeTab = category.id;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<{ title: string; ids: string[] } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const { addLabel } = category;
+  const [editingId, setEditingId] = useState<string>();
+  const [deleting, setDeleting] = useState(false);
+  const addLabel = "addLabel" in category ? category.addLabel : undefined;
+  const tab = managementTableData(data, activeTab);
+
+  async function save(values: object) {
+    try {
+      await profileRequest(activeTab, "PUT", { ...values, id: editingId });
+      setEditor(null);
+      onUpdate();
+      toast.success("Settings saved.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save settings.");
+    }
+  }
+
+  async function remove() {
+    if (!confirmation) return;
+    setDeleting(true);
+    try {
+      await profileRequest(activeTab, "DELETE", { ids: confirmation.ids });
+      setSelected(new Set());
+      setConfirmation(null);
+      onUpdate();
+      toast.success("Settings deleted.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete settings.");
+    } finally { setDeleting(false); }
+  }
   const canEdit = [
     "profiles",
     "subjects",
     "sender-names",
-    "reply-to",
     "templates",
   ].includes(activeTab);
 
   const openEditor = (row?: ManagementRow) => {
+    setEditingId(row?.id);
     if (activeTab === "profiles") {
       setEditor({ type: "profile", profile: row });
     }
     if (activeTab === "subjects") {
       setEditor({
         type: "subject",
-        initialValues: row
-          ? {
-              name: row.name,
-              subject: typeof row.detail === "string" ? row.detail : "",
-            }
-          : undefined,
+        initialValues: data.subjects.find(({ id }) => id === row?.id),
       });
     }
     if (activeTab === "sender-names") {
       setEditor({ type: "sender-name", initialName: row?.name });
     }
-    if (activeTab === "reply-to") {
-      setEditor({ type: "reply-to", initialAddress: row?.name });
-    }
     if (activeTab === "templates") {
       setEditor({
         type: "template",
-        initialValues: row
-          ? (templates[row.id] ?? { name: row.name, fields: [], body: "" })
-          : undefined,
+        initialValues: data.templates.find(({ id }) => id === row?.id),
       });
     }
   };
@@ -123,7 +138,7 @@ export default function MailProfileManagement() {
                   disabled={!selected.size}
                   onClick={() =>
                     setConfirmation(
-                      `Delete ${selected.size} selected ${selected.size === 1 ? "entry" : "entries"}?`,
+                      { title: `Delete ${selected.size} selected ${selected.size === 1 ? "entry" : "entries"}?`, ids: [...selected] },
                     )
                   }
                 >
@@ -137,7 +152,6 @@ export default function MailProfileManagement() {
                   disabled={!canEdit}
                   onClick={() => openEditor()}
                 >
-                  <PlusIcon className="size-5" />
                   {addLabel}
                 </Button>
               </>
@@ -146,52 +160,52 @@ export default function MailProfileManagement() {
         </div>
         <ManagementTable
           key={activeTab}
-          tab={category}
+          tab={tab}
           selected={selected}
           onSelectionChange={setSelected}
-          onDelete={(row) => setConfirmation(`Delete "${row.name}"?`)}
+          onDelete={(row) => setConfirmation({ title: `Delete "${row.name}"?`, ids: [row.id] })}
           onEdit={canEdit ? openEditor : undefined}
         />
       </div>
       {editor?.type === "profile" && (
         <MailProfileDialog
-          profile={editor.profile}
+          profile={data.profiles.find(({ id }) => id === editor.profile?.id)}
+          data={data}
           onClose={() => setEditor(null)}
+          onSave={save}
         />
       )}
       {editor?.type === "subject" && (
         <SubjectDialog
           initialValues={editor.initialValues}
           onClose={() => setEditor(null)}
+          onSave={save}
         />
       )}
       {editor?.type === "sender-name" && (
         <SenderNameDialog
           initialName={editor.initialName}
           onClose={() => setEditor(null)}
-        />
-      )}
-      {editor?.type === "reply-to" && (
-        <ReplyToDialog
-          initialAddress={editor.initialAddress}
-          onClose={() => setEditor(null)}
+          onSave={save}
         />
       )}
       {editor?.type === "template" && (
         <TemplateDialog
           initialValues={editor.initialValues}
           onClose={() => setEditor(null)}
+          onSave={save}
         />
       )}
       <ConfirmationDialog
         open={confirmation !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmation(null);
+          if (!open && !deleting) setConfirmation(null);
         }}
-        title={confirmation ?? ""}
-        description="This is a preview of the delete confirmation. Your sample entries will stay in the table."
+        title={confirmation?.title ?? ""}
+        description="This removes the selected entries from the shared mail settings."
+        pending={deleting}
         confirmLabel="Confirm Delete"
-        onConfirm={() => setConfirmation(null)}
+        onConfirm={() => void remove()}
       />
     </ComponentCard>
   );

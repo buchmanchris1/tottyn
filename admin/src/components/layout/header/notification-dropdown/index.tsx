@@ -14,6 +14,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
 import NotificationRow from "./notification-row";
 import type { NotificationItem } from "./types";
+import { scraperNotificationsChanged } from "@/utils/scraper-client";
 
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
@@ -62,11 +63,17 @@ export default function NotificationDropdown() {
     void load();
     const timer = window.setInterval(load, 15000);
     window.addEventListener("focus", load);
+    const reload = () => {
+      controller.abort();
+      setRefresh((value) => value + 1);
+    };
+    window.addEventListener(scraperNotificationsChanged, reload);
     document.addEventListener("visibilitychange", load);
     return () => {
       controller.abort();
       window.clearInterval(timer);
       window.removeEventListener("focus", load);
+      window.removeEventListener(scraperNotificationsChanged, reload);
       document.removeEventListener("visibilitychange", load);
     };
   }, [isOpen, refresh]);
@@ -124,7 +131,7 @@ export default function NotificationDropdown() {
             <p className="text-xs text-gray-500 dark:text-gray-400">New updates will appear here.</p>
           </div>
         )}
-        {!!items?.length && <ScrollArea className={items.length > 4 ? "h-96 max-h-[55vh]" : undefined}>
+        {!!items?.length && <ScrollArea viewportClassName="max-h-[min(24rem,55vh)]">
           <div className="flex flex-col pe-2">
             {items.map((item) => (
               <Fragment key={item.id}>

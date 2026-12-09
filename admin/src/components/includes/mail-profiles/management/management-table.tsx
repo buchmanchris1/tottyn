@@ -41,7 +41,8 @@ export default function ManagementTable({
     getRowId: (row) => row.id,
   });
   const rows = table.getRowModel().rows;
-  const startIndex = page * pageSize;
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
+  const startIndex = currentPage * pageSize;
   const pageRows = rows
     .slice(startIndex, startIndex + pageSize)
     .map((row) => row.original);
@@ -76,7 +77,7 @@ export default function ManagementTable({
         onEdit={onEdit}
       />
       <TablePagination
-        page={page}
+        page={currentPage}
         total={rows.length}
         pageSize={pageSize}
         onPageChange={setPage}

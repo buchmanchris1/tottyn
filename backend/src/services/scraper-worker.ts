@@ -43,6 +43,9 @@ async function processNext(redis: Redis) {
       `UPDATE tottyn_scraper.batch SET pending=pending[2:], lease=NULL, lease_until=NULL, attempts=0,
          matched=matched+$2, filtered=filtered+$3, review=review+$4, failed=failed+$5,
          state=CASE WHEN cardinality(pending)=1 THEN 'complete' ELSE state END,
+         active_seconds=active_seconds + CASE WHEN cardinality(pending)=1
+           THEN COALESCE(GREATEST(0, extract(epoch FROM (now()-running_since))), 0) ELSE 0 END,
+         running_since=CASE WHEN cardinality(pending)=1 THEN NULL ELSE running_since END,
          finished_at=CASE WHEN cardinality(pending)=1 THEN now() ELSE NULL END
        WHERE lease=$1`,
       [lease, Number(result.state === "matched"), Number(result.state === "filtered"),
@@ -58,7 +61,10 @@ async function processNext(redis: Redis) {
       await client.query("DELETE FROM tottyn_scraper.leads WHERE serial_number=$1", [job.serial]);
     }
     if (update.rowCount && (result.state === "review" || result.state === "failed")) {
-      await client.query("INSERT INTO tottyn_scraper.review VALUES ($1,$2,$3)", [job.id, job.serial, result.reason]);
+      await client.query(
+        "INSERT INTO tottyn_scraper.review(batch_id,serial_number,reason,initially_failed) VALUES ($1,$2,$3,$4)",
+        [job.id, job.serial, result.reason, result.state === "failed"],
+      );
     }
     await client.query("COMMIT");
   } catch (error) {

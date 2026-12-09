@@ -11,13 +11,12 @@ import type { ComposeFormData } from "./schema";
 
 interface ComposeSelectProps {
   control: Control<ComposeFormData>;
+  className?: string;
   name:
     | "profile"
     | "template"
     | "senderName"
-    | "senderEmail"
-    | "subject"
-    | "replyTo";
+    | "subject";
   label: string;
   options: { id: string; name: string }[];
   optional?: boolean;
@@ -26,6 +25,7 @@ interface ComposeSelectProps {
 
 export default function ComposeSelect({
   control,
+  className,
   name,
   label,
   options,
@@ -37,7 +37,7 @@ export default function ComposeSelect({
       name={name}
       control={control}
       render={({ field, fieldState }) => (
-        <Field data-invalid={fieldState.invalid}>
+        <Field className={className} data-invalid={fieldState.invalid}>
           <FieldLabel htmlFor={`compose-${name}`}>
             {label}
             {!optional && <span className="text-red-500"> *</span>}
@@ -62,6 +62,7 @@ export default function ComposeSelect({
               className={optional ? "data-closed:animate-none" : undefined}
             >
               {optional && <SelectItem value="">None</SelectItem>}
+              {!options.length && <SelectItem value="__empty__" disabled>No saved options</SelectItem>}
               {options.map(({ id, name }) => (
                 <SelectItem key={id} value={id}>
                   {name}

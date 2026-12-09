@@ -13,6 +13,7 @@ import {
 } from "react-icons/io5";
 import type { Editor } from "@tiptap/react";
 import { useState, type ReactNode } from "react";
+import InsertFieldSelect from "../insert-field-select";
 import { maxParagraphIndent } from "./paragraph-indent";
 
 interface ToolbarSelectProps {
@@ -52,10 +53,11 @@ function ToolbarSelect({
 
 interface EditorToolbarProps {
   editor: Editor;
-  keys: string[];
+  fields: { key: string; label: string }[];
+  disabled?: boolean;
 }
 
-export default function EditorToolbar({ editor, keys }: EditorToolbarProps) {
+export default function EditorToolbar({ editor, fields, disabled }: EditorToolbarProps) {
   const [link, setLink] = useState<string | null>(null);
   const [linkError, setLinkError] = useState(false);
   const chain = () => editor.chain().focus();
@@ -268,12 +270,8 @@ export default function EditorToolbar({ editor, keys }: EditorToolbarProps) {
             else chain().setFontSize(value.replace(" ", "")).run();
           }}
         />
-        <ToolbarSelect
-          label="Insert field"
-          options={keys.map((key) => `{{${key}}}`)}
-          onSelect={(value) =>
-            chain().insertContent({ type: "text", text: value }).run()
-          }
+        <InsertFieldSelect fields={fields} disabled={disabled}
+          onInsert={(key) => chain().insertContent({ type: "text", text: `{{${key}}}` }).run()}
         />
       </div>
       {link !== null && (

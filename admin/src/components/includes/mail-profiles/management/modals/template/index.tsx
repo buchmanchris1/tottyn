@@ -1,58 +1,53 @@
 "use client";
 
+import { shakeInvalidForm } from "@/utils/shake-invalid-inputs";
 import FormDialogContent from "@/components/common/form-dialog-content";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { IoAdd as PlusIcon } from "react-icons/io5";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { emptyField } from "./data";
 import {
-  fieldKeyPattern,
   templateSchema,
   type TemplateFormData,
 } from "./schema";
 import TemplateEditor from "./template-editor";
 import TemplateField from "./template-field";
+import { useConfirmedFields } from "./use-confirmed-fields";
 
 interface TemplateDialogProps {
   initialValues?: TemplateFormData;
   onClose: () => void;
+  onSave: (values: TemplateFormData) => Promise<void>;
 }
 
 export default function TemplateDialog({
   initialValues,
   onClose,
+  onSave,
 }: TemplateDialogProps) {
-  const {
-    register,
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<TemplateFormData>({
+  const form = useForm<TemplateFormData>({
     resolver: zodResolver(templateSchema),
     mode: "onChange",
     defaultValues: initialValues ?? { name: "", fields: [], body: "" },
   });
-  const { fields, append, remove } = useFieldArray({ control, name: "fields" });
-  const definitions = useWatch({ control, name: "fields" });
-  const keys = [
-    ...new Set(
-      definitions
-        .filter(
-          ({ key, label }) => fieldKeyPattern.test(key.trim()) && label.trim(),
-        )
-        .map(({ key }) => key.trim()),
-    ),
-  ];
+  const {
+    register,
+    control,
+    handleSubmit,
+    setError,
+    formState: { isSubmitting, errors },
+  } = form;
+  const { fields, append, remove, added, add, confirmedFields } = useConfirmedFields(form);
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !isSubmitting) onClose();
       }}
     >
       <FormDialogContent
@@ -60,7 +55,18 @@ export default function TemplateDialog({
       >
         <form
           noValidate
-          onSubmit={handleSubmit(() => onClose())}
+          onSubmit={(event) => {
+            const formElement = event.currentTarget;
+            void handleSubmit(async (values) => {
+              const draftIndex = added.indexOf(false);
+              if (draftIndex !== -1) {
+                setError(`fields.${draftIndex}.key`, { type: "validate", message: "Click Add or Save on this field first." }, { shouldFocus: true });
+                shakeInvalidForm(formElement);
+                return;
+              }
+              await onSave(values);
+            }, () => shakeInvalidForm(formElement))(event);
+          }}
           className="mt-4 space-y-6"
         >
           <Field data-invalid={Boolean(errors.name)}>
@@ -75,23 +81,17 @@ export default function TemplateDialog({
             />
             <FieldError errors={[errors.name]} />
           </Field>
-          <section className="space-y-4" aria-label="Template fields">
+          <section className="space-y-3" aria-label="Template fields">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-                  Template Fields
-                </h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  Define fields to insert as {"{{fieldName}}"} in the email.
-                </p>
-              </div>
+              <h3 className="text-base font-semibold text-gray-800 dark:text-white/90">Template Fields</h3>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={isSubmitting}
                 onClick={() => append(emptyField)}
               >
-                <PlusIcon className="size-4" /> Add Template Field
+                Add Template Field
               </Button>
             </div>
             {fields.map((field, index) => (
@@ -102,6 +102,8 @@ export default function TemplateDialog({
                 register={register}
                 errors={errors.fields}
                 onRemove={() => remove(index)}
+                added={added[index]}
+                onAdd={() => add(index)}
               />
             ))}
           </section>
@@ -115,7 +117,8 @@ export default function TemplateDialog({
               render={({ field }) => (
                 <TemplateEditor
                   initialText={initialValues?.body ?? ""}
-                  keys={keys}
+                  fields={confirmedFields}
+                  disabled={isSubmitting}
                   invalid={Boolean(errors.body)}
                   onChange={field.onChange}
                 />
@@ -133,13 +136,13 @@ export default function TemplateDialog({
           <DialogFooter variant="form">
             <DialogClose
               render={
-                <Button type="button" variant="outline">
+                <Button type="button" variant="outline" disabled={isSubmitting}>
                   Close
                 </Button>
               }
             />
-            <Button type="submit">
-              {initialValues ? "Save Changes" : "Add Template"}
+            <Button type="submit" className="w-full sm:w-32" aria-label="Save" disabled={isSubmitting} aria-busy={isSubmitting}>
+              {isSubmitting ? <Spinner /> : "Save"}
             </Button>
           </DialogFooter>
         </form>

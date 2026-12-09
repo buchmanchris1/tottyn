@@ -1,6 +1,8 @@
 "use client";
 
+import { shakeInvalidForm } from "@/utils/shake-invalid-inputs";
 import FormDialogContent from "@/components/common/form-dialog-content";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -13,18 +15,20 @@ import { senderNameSchema, type SenderNameFormData } from "./schema";
 interface SenderNameDialogProps {
   initialName?: string;
   onClose: () => void;
+  onSave: (values: SenderNameFormData) => Promise<void>;
 }
 
 export default function SenderNameDialog({
   initialName,
   onClose,
+  onSave,
 }: SenderNameDialogProps) {
   const isEditing = initialName !== undefined;
   const {
     register,
     control,
     handleSubmit,
-    formState: { errors, isValid },
+    formState: { isSubmitting, errors },
   } = useForm<SenderNameFormData>({
     resolver: zodResolver(senderNameSchema),
     mode: "onChange",
@@ -36,7 +40,7 @@ export default function SenderNameDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !isSubmitting) onClose();
       }}
     >
       <FormDialogContent
@@ -44,7 +48,10 @@ export default function SenderNameDialog({
       >
         <form
           noValidate
-          onSubmit={handleSubmit(() => onClose())}
+          onSubmit={(event) => {
+            const formElement = event.currentTarget;
+            void handleSubmit(onSave, () => shakeInvalidForm(formElement))(event);
+          }}
           className="mt-4 space-y-6"
         >
           <Field data-invalid={Boolean(errors.name)}>
@@ -61,20 +68,20 @@ export default function SenderNameDialog({
           </Field>
 
           <MailPreview
-            subject="USPTO Notice. Serial No: 97412345"
+            subject="Subject preview"
             senderName={name}
           />
 
           <DialogFooter variant="form">
             <DialogClose
               render={
-                <Button type="button" variant="outline">
+                <Button type="button" variant="outline" disabled={isSubmitting}>
                   Close
                 </Button>
               }
             />
-            <Button type="submit" disabled={!isValid}>
-              {isEditing ? "Save Changes" : "Add Sender Name"}
+            <Button type="submit" className="w-full sm:w-32" aria-label="Save" disabled={isSubmitting} aria-busy={isSubmitting}>
+              {isSubmitting ? <Spinner /> : "Save"}
             </Button>
           </DialogFooter>
         </form>

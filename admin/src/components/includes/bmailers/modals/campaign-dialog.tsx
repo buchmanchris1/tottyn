@@ -1,3 +1,4 @@
+import { useMailProfiles } from "@/components/includes/mail-profiles/use-mail-profiles";
 import FormDialogContent from "@/components/common/form-dialog-content";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogFooter } from "@/components/ui/dialog";
@@ -38,6 +39,7 @@ export default function CampaignDialog({
   onClose,
   onReview,
 }: CampaignDialogProps) {
+  const { data, failed, refresh } = useMailProfiles();
   const form = useForm<Campaign>({
     defaultValues: draft ?? {
       mode: "live",
@@ -82,6 +84,10 @@ export default function CampaignDialog({
       }}
     >
       <FormDialogContent title="Send Bulk Email">
+        {!data && <div role="status" className="py-6">
+          {failed ? <Button variant="outline" onClick={refresh}>Retry loading mail settings</Button> : "Loading mail settings?"}
+        </div>}
+        {data && (
         <form
           className="mt-4 space-y-6"
           noValidate
@@ -241,6 +247,7 @@ export default function CampaignDialog({
                     <FieldError errors={[errors.root?.[id]]} />
                     {rows.map(({ row, index }) => (
                       <AllocationRow
+                        options={data[id]}
                         key={row.id}
                         category={id}
                         label={label}
@@ -266,6 +273,7 @@ export default function CampaignDialog({
             <Button type="submit">Start Bulking</Button>
           </DialogFooter>
         </form>
+        )}
       </FormDialogContent>
     </Dialog>
   );

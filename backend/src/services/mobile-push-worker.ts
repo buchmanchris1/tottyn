@@ -11,6 +11,9 @@ interface Delivery {
   created_at: Date;
   event_key: string;
   kind: string;
+  title: string | null;
+  message: string;
+  metrics: [label: string, value: string | number][] | null;
   href: string;
   platform: "android" | "ios";
   push_token: string | null;
@@ -29,10 +32,12 @@ function pushMessage(job: Delivery): PushMessage {
     title = job.kind === "error" ? "Scraping failed" : scraperTitles[event] ?? title;
     if (event === "finished" && job.kind === "warning") title = "Scraping finished with issues";
   }
+  const details = job.metrics?.map(([label, value]) => label + ": " + value).join(" ? ");
   const destination = /^\/[a-z0-9/-]*$/.test(job.href) && !job.href.startsWith("//")
     ? job.href : "/";
   return {
-    id: job.notification_id, title, message: "Open Tottyn for details.",
+    id: job.notification_id, title: job.title ?? title,
+    message: details || job.message || "Open Tottyn for details.",
     category: attention ? "attention" : "updates",
     priority: attention ? "high" : "normal",
     timestamp: job.created_at.toISOString(), destination,
@@ -51,7 +56,7 @@ export async function deliverNext() {
        SET lease=$1, attempts=q.attempts+1, next_attempt_at=now()+interval '60 seconds', updated_at=now()
        FROM candidate c WHERE q.notification_id=c.notification_id AND q.device_id=c.device_id
        RETURNING q.notification_id,q.device_id,q.attempts
-     ) SELECT c.*, n.created_at,n.event_key,n.kind,n.href,d.platform,
+     ) SELECT c.*, n.created_at,n.event_key,n.kind,n.title,n.message,n.metrics,n.href,d.platform,
        CASE WHEN u.role='Admin' AND d.approved_at IS NOT NULL AND d.revoked_at IS NULL THEN d.push_token END AS push_token
        FROM claimed c JOIN tottyn_mobile.devices d ON d.id=c.device_id
        LEFT JOIN tottyn_auth.users u ON u.id=d.user_id

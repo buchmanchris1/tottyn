@@ -26,7 +26,7 @@ import { SiGmail, SiIcloud, SiProtonmail } from "react-icons/si";
 import { useScraperFeed } from "@/utils/scraper-client";
 import LeadsSkeleton from "./leads-skeleton";
 import type { Lead } from "./types";
-import FlushLeadsButton from "./flush-leads-button";
+import ResetScraperButton from "@/components/common/reset-scraper-button";
 
 const features = tableFeatures({});
 const pageSize = 10;
@@ -119,7 +119,8 @@ export default function LeadsPool() {
             ))}
           </SelectContent>
         </Select>
-        <FlushLeadsButton allowed={data.canFlush} onFlushed={() => { setProvider("all"); setPage(0); reconnect(); }} />
+        <ResetScraperButton scope="leads" allowed={data.canFlush}
+          onReset={() => { setProvider("all"); setPage(0); reconnect(); }} />
       </div>}
     >
       <div className="-mx-5 -mb-5 overflow-hidden rounded-b-2xl border-t border-gray-100 sm:-mx-6 sm:-mb-6 dark:border-gray-800">

@@ -1,5 +1,5 @@
 ﻿export type ProfileField =
-  "Template" | "Sender Name" | "Sender Email" | "Subject" | "Reply-To Address";
+  "Template" | "Sender Name" | "Subject";
 
 export interface ManagementRow {
   id: string;
