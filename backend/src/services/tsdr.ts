@@ -5,6 +5,7 @@ type Lead = {
   serialNumber: string;
   correspondentName: string;
   correspondentEmail: string;
+  correspondentEmails: string[];
   correspondentAddress: string;
   correspondentPhone: string | null;
 };
@@ -17,6 +18,8 @@ export type LookupResult =
   | { state: "retry"; delay: number; countAttempt: boolean };
 
 const tidy = (value: string) => value.replace(/\s+/g, " ").trim();
+export const validCorrespondentEmail = (value: string) =>
+  value.length <= 254 && /^[\w.!#$%&'*+\/=?^`{|}~-]+@[\da-z.-]+\.[a-z]{2,}$/i.test(value);
 
 function findFields($: CheerioAPI, keys: ReturnType<CheerioAPI>, label: string) {
   return keys.filter((_, key) => tidy($(key).text()).replace(/:$/, "").toLowerCase() === label).next(".value");
@@ -34,34 +37,36 @@ export function classifyCase(html: string, serial: string): LookupResult {
   }
   const correspondence = section(/^Attorney\/Correspondence Information$/i);
   const field = (label: string) => findFields($, correspondence.find(".key"), label);
+  const attorneyHeadings = correspondence.find("h3, h4, div, span, p, td, th")
+    .toArray().map((node) => tidy($(node).text()));
+  const noAttorney = attorneyHeadings.some((heading) => /^Attorney of Record\s*[-–—]\s*None$/i.test(heading));
+  const attorneyName = field("attorney name").toArray()
+    .some((node) => !/^(?:none|n\/a|[-–—])?$/i.test(tidy($(node).text())));
+  if (attorneyName || (!noAttorney && attorneyHeadings.some((heading) => /^Attorney of Record:?$/i.test(heading)))) {
+    return { state: "filtered" };
+  }
   const address = field("correspondent name/address");
   address.find("br").replaceWith("\n");
   address.children("div").after("\n");
   const [correspondentName = "", ...addressLines] = address.length === 1
     ? address.text().split("\n").map(tidy).filter(Boolean) : [];
   const email = field("correspondent e-mail");
+  email.find("br").replaceWith(" ");
   email.find("a").after(" ");
-  const emails = [...new Set(email.text().split(/[\s,;]+/)
-    .filter((address) => /^[\w.!#$%&'*+\/=?^`{|}~-]+@[\da-z.-]+\.[a-z]{2,}$/i.test(address))
+  const emails = [...new Set(email.toArray().flatMap((node) => $(node).text().split(/[\s,;]+/))
+    .filter(validCorrespondentEmail)
     .map((address) => address.toLowerCase()))];
   const draft = {
     correspondentName,
-    correspondentEmail: emails.length === 1 ? emails[0] : "",
+    correspondentEmail: emails[0] ?? "",
+    correspondentEmails: emails,
     correspondentAddress: addressLines.join(", "),
     correspondentPhone: tidy(field("phone").text()) || null,
   };
   const ownerNames = findFields($, section(/^Current Owner\(s\) Information$/i).find(".key"), "owner name")
     .map((_, value) => tidy($(value).text())).get();
   const normalize = (name: string) => name.normalize("NFKC").toLowerCase();
-  const attorneyName = tidy(field("attorney name").text());
-  if (attorneyName) {
-    return ownerNames.some((name) => normalize(name) === normalize(attorneyName))
-      ? review("The listed attorney name also appears as an owner. Check the case manually.", draft)
-      : { state: "filtered" };
-  }
   const hasAttorneyEmail = Boolean(tidy(field("attorney primary email address").text()));
-  const noAttorney = correspondence.find("h3, h4, div, span, p, td")
-    .toArray().some((node) => /^Attorney of Record\s*[-–—]\s*None$/i.test(tidy($(node).text())));
   if (!noAttorney) {
     return review(hasAttorneyEmail
       ? "An email appears in the attorney section and representation is unclear."
@@ -74,7 +79,6 @@ export function classifyCase(html: string, serial: string): LookupResult {
   if (!emails.length) return review(hasAttorneyEmail
     ? "Correspondent email is missing. Check the email listed in the attorney section."
     : "No valid correspondent email was found.", draft);
-  if (emails.length > 1) return review("Multiple correspondent emails are listed. Confirm which belongs to the owner.", draft);
   return { state: "matched", lead: { serialNumber: serial, ...draft } };
 }
 

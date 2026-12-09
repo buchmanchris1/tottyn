@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres, redis } from "../services/connections.ts";
-import { lookupCase } from "../services/tsdr.ts";
+import { lookupCase, validCorrespondentEmail } from "../services/tsdr.ts";
 import { cleanText } from "../services/identity.ts";
 import { session } from "./auth.ts";
 
@@ -38,10 +38,21 @@ scraperRouter.get("/leads", async (_req, res) => {
        'serialNumber', serial_number,
        'correspondentName', details->'correspondentName',
        'correspondentEmail', details->'correspondentEmail',
+       'correspondentEmails', contact.emails,
        'correspondentPhone', details->'correspondentPhone',
        'correspondentAddress', details->'correspondentAddress',
-       'emailProvider', email_provider
-     ) AS details FROM tottyn_scraper.leads ORDER BY added_at, serial_number`,
+       'emailProvider', email_provider,
+       'emailProviders', ARRAY(
+         SELECT DISTINCT tottyn_scraper.email_provider_for(email)
+         FROM jsonb_array_elements_text(contact.emails) AS email ORDER BY 1
+       )
+     ) AS details FROM tottyn_scraper.leads
+     CROSS JOIN LATERAL (
+       SELECT COALESCE(details->'correspondentEmails',
+         CASE WHEN NULLIF(details->>'correspondentEmail', '') IS NOT NULL
+           THEN jsonb_build_array(details->>'correspondentEmail') ELSE '[]'::jsonb END) AS emails
+     ) AS contact
+     ORDER BY added_at, serial_number`,
   );
   const { rows: [batch] } = await postgres.query<{ id: string; state: string }>(
     "SELECT id, state FROM tottyn_scraper.batch",
@@ -118,47 +129,57 @@ scraperRouter.patch("/review", async (req, res) => {
     res.set("Retry-After", String(Math.ceil(result.delay / 1000)));
     return fail(res, result.countAttempt ? 503 : 429, "USPTO lookup is temporarily unavailable. Try again shortly.");
   }
-  if (action === "preview") {
+  if (action === "preview" && result?.state !== "filtered") {
     return res.json(result?.state === "matched" ? result.lead : result?.state === "review" ? result.draft ?? {} : {});
   }
 
-  if (action === "retry" && result) {
-    const reason = result.state === "matched" ? "Verified owner contact. Ready to accept."
-      : result.state === "filtered" ? "An attorney is listed for this case."
-      : result.reason;
+  if (action === "retry" && (result?.state === "review" || result?.state === "failed")) {
     const updated = await postgres.query(
-      "UPDATE tottyn_scraper.review SET reason=$3 WHERE batch_id=$1 AND serial_number=$2", [...keys, reason],
+      "UPDATE tottyn_scraper.review SET reason=$3 WHERE batch_id=$1 AND serial_number=$2", [...keys, result.reason],
     );
-    return updated.rowCount ? res.json({ reason }) : fail(res, 409, "This record is no longer awaiting review.");
+    return updated.rowCount ? res.json({ outcome: result.state, reason: result.reason })
+      : fail(res, 409, "This record is no longer awaiting review.");
   }
 
-  let lead = null;
+  let lead = result?.state === "matched" ? result.lead : null;
   if (action === "accept") {
     const input = req.body.contact ?? {};
     const correspondentName = cleanText(input.correspondentName, 200);
-    const correspondentEmail = cleanText(input.correspondentEmail, 254).toLowerCase();
+    const correspondentEmails = [...new Set(cleanText(input.correspondentEmail, 16000)
+      .toLowerCase().split(/[\s,;]+/).filter(Boolean))];
     const correspondentPhone = cleanText(input.correspondentPhone, 50);
     const correspondentAddress = cleanText(input.correspondentAddress, 1000);
     const fields = [];
     if (!correspondentName) fields.push("correspondentName");
-    if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(correspondentEmail)) fields.push("correspondentEmail");
+    if (!correspondentEmails.length || !correspondentEmails.every(validCorrespondentEmail)) fields.push("correspondentEmail");
     if (input.correspondentPhone && !correspondentPhone) fields.push("correspondentPhone");
     if (input.correspondentAddress && !correspondentAddress) fields.push("correspondentAddress");
     if (fields.length) {
-      return fail(res, 422, "Check the highlighted contact fields. A name and one valid email are required.", fields);
+      return fail(res, 422, "Enter a name and at least one valid email address.", fields);
     }
-    lead = { serialNumber, correspondentName, correspondentEmail, correspondentPhone: correspondentPhone || null, correspondentAddress };
+    lead = { serialNumber, correspondentName, correspondentEmail: correspondentEmails[0],
+      correspondentEmails, correspondentPhone: correspondentPhone || null, correspondentAddress };
   }
   const resolved = await postgres.query(
     `WITH removed AS (
-       DELETE FROM tottyn_scraper.review WHERE batch_id=$1 AND serial_number=$2 RETURNING serial_number
+       DELETE FROM tottyn_scraper.review WHERE batch_id=$1 AND serial_number=$2
+         AND (NOT $5::boolean OR reason NOT IN (
+           'An attorney is listed for this case.',
+           'The listed attorney name also appears as an owner. Check the case manually.'
+         )) RETURNING serial_number
      ), saved AS (
        INSERT INTO tottyn_scraper.leads(serial_number,details)
        SELECT serial_number,$3::jsonb FROM removed WHERE $3::jsonb IS NOT NULL
        ON CONFLICT (serial_number) DO UPDATE SET details=excluded.details
-     ) SELECT serial_number FROM removed`, [...keys, lead],
+     ), rejected AS (
+       DELETE FROM tottyn_scraper.leads l USING removed
+       WHERE $4::boolean AND l.serial_number=removed.serial_number
+     ) SELECT serial_number FROM removed`, [...keys, lead, result?.state === "filtered", action === "accept"],
   );
-  return resolved.rowCount ? res.sendStatus(204) : fail(res, 409, "This record is no longer awaiting review.");
+  if (!resolved.rowCount) return fail(res, 409, "This record has changed or is ineligible. Retry the lookup for the latest result.");
+  if (result?.state === "filtered") return res.json({ outcome: "rejected", reason: "Record rejected. An attorney is listed." });
+  if (result?.state === "matched") return res.json({ outcome: "accepted", reason: "Lead added to the pool." });
+  return res.sendStatus(204);
 });
 
 scraperRouter.post("/batch", async (req, res) => {

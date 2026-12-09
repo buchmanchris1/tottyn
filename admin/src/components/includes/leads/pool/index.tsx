@@ -73,7 +73,8 @@ export default function LeadsPool() {
   const [provider, setProvider] = useState<Provider>("all");
   const selectedProvider = providers.find(({ value }) => value === provider) ?? providers[0];
   const leads = data?.leads ?? emptyLeads;
-  const filtered = useMemo(() => provider === "all" ? leads : leads.filter((lead) => lead.emailProvider === provider), [leads, provider]);
+  const filtered = useMemo(() => provider === "all" ? leads : leads.filter((lead) =>
+    lead.emailProviders?.includes(provider) ?? lead.emailProvider === provider), [leads, provider]);
   const table = useTable({
     features,
     columns,
@@ -161,7 +162,10 @@ export default function LeadsPool() {
                       key={key}
                       className="px-4 py-2 whitespace-nowrap sm:px-6 xl:px-3 xl:whitespace-normal xl:wrap-anywhere"
                     >
-                      {key === "correspondentAddress" && lead[key] ? (
+                      {key === "correspondentEmail" ? (
+                        (lead.correspondentEmails?.length ? lead.correspondentEmails : [lead.correspondentEmail])
+                          .map((email) => <span key={email} className="block wrap-anywhere">{email || "—"}</span>)
+                      ) : key === "correspondentAddress" && lead[key] ? (
                         <span className="line-clamp-2 w-56 max-w-full wrap-anywhere whitespace-normal xl:w-auto" title={lead[key]}>
                           {lead[key]}
                         </span>

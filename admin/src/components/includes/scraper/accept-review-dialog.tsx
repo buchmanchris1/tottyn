@@ -10,11 +10,11 @@ import { shakeInvalidInputs } from "@/utils/shake-invalid-inputs";
 import { useState } from "react";
 import type { Lead } from "../leads/pool/types";
 
-export type ReviewContact = Omit<Lead, "serialNumber" | "emailProvider">;
+export type ReviewContact = Omit<Lead, "serialNumber" | "emailProvider" | "emailProviders">;
 
 const fields = [
   { name: "correspondentName", label: "Correspondent Name", type: "text" },
-  { name: "correspondentEmail", label: "Correspondent Email", type: "email" },
+  { name: "correspondentEmail", label: "Correspondent Emails", type: "text" },
   { name: "correspondentPhone", label: "Correspondent Phone", type: "tel" },
   { name: "correspondentAddress", label: "Correspondent Address", type: "text" },
 ] as const;
@@ -51,7 +51,9 @@ export default function AcceptReviewDialog({ serial, draft, saving, onClose, onS
               {fields.map(({ name, label, type }) => (
                 <div key={name} className={name === "correspondentAddress" ? "space-y-2 sm:col-span-2" : "space-y-2"}>
                   <label htmlFor={name} className="block text-sm font-medium">{label}</label>
-                  <Input id={name} name={name} type={type} defaultValue={draft[name] ?? ""} disabled={saving}
+                  <Input id={name} name={name} type={type}
+                    defaultValue={name === "correspondentEmail" ? draft.correspondentEmails?.join(", ") ?? draft[name] ?? "" : draft[name] ?? ""}
+                    placeholder={name === "correspondentEmail" ? "Separate addresses with commas" : undefined} disabled={saving}
                     aria-invalid={invalidFields.includes(name) || undefined}
                     onChange={() => setInvalidFields((current) => current.filter((field) => field !== name))}
                     required={name === "correspondentName" || name === "correspondentEmail"} />

@@ -39,6 +39,31 @@ UPDATE tottyn_scraper.leads
 SET details = details - 'correspondentFax'
 WHERE details ? 'correspondentFax';
 
+CREATE OR REPLACE FUNCTION tottyn_scraper.email_provider_for(email text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+SELECT CASE
+  WHEN lower(split_part(email, '@', 2)) IN ('gmail.com', 'googlemail.com') THEN 'gmail'
+  WHEN lower(split_part(email, '@', 2)) ~ '^hotmail\.(com|co\.uk|fr|de|it|es)$' THEN 'hotmail'
+  WHEN lower(split_part(email, '@', 2)) IN ('outlook.com', 'live.com', 'msn.com') THEN 'outlook'
+  WHEN lower(split_part(email, '@', 2)) ~ '^(yahoo\.(com|co\.uk|ca|fr|de|it|es|co\.jp|com\.au|co\.in)|ymail\.com|rocketmail\.com)$' THEN 'yahoo'
+  WHEN lower(split_part(email, '@', 2)) IN ('icloud.com', 'me.com', 'mac.com') THEN 'icloud'
+  WHEN lower(split_part(email, '@', 2)) IN ('aol.com', 'aim.com') THEN 'aol'
+  WHEN lower(split_part(email, '@', 2)) IN ('proton.me', 'protonmail.com', 'protonmail.ch', 'pm.me') THEN 'proton'
+  WHEN lower(split_part(email, '@', 2)) IN (
+    'att.net', 'currently.com', 'sbcglobal.net', 'bellsouth.net', 'ameritech.net',
+    'flash.net', 'nvbell.net', 'pacbell.net', 'prodigy.net', 'snet.net', 'swbell.net', 'wans.net',
+    'comcast.net', 'verizon.net', 'cox.net', 'spectrum.net', 'charter.net', 'earthlink.net',
+    'optimum.net', 'optonline.net', 'frontier.com', 'frontiernet.net', 'roadrunner.com', 'rr.com'
+  ) THEN 'isp_email'
+  WHEN lower(split_part(email, '@', 2)) IN (
+    'mail.com', 'email.com', 'gmx.com', 'gmx.net', 'gmx.de', 'fastmail.com', 'zoho.com',
+    'zohomail.com', 'tuta.com', 'tutanota.com', 'hey.com', 'mail.ru', 'yandex.com', 'qq.com', '163.com'
+  ) THEN 'other'
+  WHEN split_part(email, '@', 2) ~ '^[^\s@]+\.[^\s@]+$' THEN 'custom_domain'
+  ELSE 'other'
+END
+$$;
+
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -46,32 +71,13 @@ BEGIN
     JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
     WHERE a.attrelid = 'tottyn_scraper.leads'::regclass
       AND a.attname = 'email_provider'
-      AND pg_get_expr(d.adbin, d.adrelid) LIKE '%custom_domain%'
+      AND (pg_get_expr(d.adbin, d.adrelid) LIKE '%custom_domain%'
+        OR pg_get_expr(d.adbin, d.adrelid) LIKE '%email_provider_for%')
   ) THEN
     ALTER TABLE tottyn_scraper.leads
       DROP COLUMN IF EXISTS email_provider,
       ADD COLUMN email_provider text GENERATED ALWAYS AS (
-        CASE
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN ('gmail.com', 'googlemail.com') THEN 'gmail'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) ~ '^hotmail\.(com|co\.uk|fr|de|it|es)$' THEN 'hotmail'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN ('outlook.com', 'live.com', 'msn.com') THEN 'outlook'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) ~ '^(yahoo\.(com|co\.uk|ca|fr|de|it|es|co\.jp|com\.au|co\.in)|ymail\.com|rocketmail\.com)$' THEN 'yahoo'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN ('icloud.com', 'me.com', 'mac.com') THEN 'icloud'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN ('aol.com', 'aim.com') THEN 'aol'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN ('proton.me', 'protonmail.com', 'protonmail.ch', 'pm.me') THEN 'proton'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN (
-            'att.net', 'currently.com', 'sbcglobal.net', 'bellsouth.net', 'ameritech.net',
-            'flash.net', 'nvbell.net', 'pacbell.net', 'prodigy.net', 'snet.net', 'swbell.net', 'wans.net',
-            'comcast.net', 'verizon.net', 'cox.net', 'spectrum.net', 'charter.net', 'earthlink.net',
-            'optimum.net', 'optonline.net', 'frontier.com', 'frontiernet.net', 'roadrunner.com', 'rr.com'
-          ) THEN 'isp_email'
-          WHEN lower(split_part(details->>'correspondentEmail', '@', 2)) IN (
-            'mail.com', 'email.com', 'gmx.com', 'gmx.net', 'gmx.de', 'fastmail.com', 'zoho.com',
-            'zohomail.com', 'tuta.com', 'tutanota.com', 'hey.com', 'mail.ru', 'yandex.com', 'qq.com', '163.com'
-          ) THEN 'other'
-          WHEN split_part(details->>'correspondentEmail', '@', 2) ~ '^[^\s@]+\.[^\s@]+$' THEN 'custom_domain'
-          ELSE 'other'
-        END
+        tottyn_scraper.email_provider_for(details->>'correspondentEmail')
       ) STORED;
   END IF;
 END

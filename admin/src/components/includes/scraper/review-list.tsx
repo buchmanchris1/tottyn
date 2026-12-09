@@ -18,6 +18,7 @@ const actions = [
   { id: "retry", title: "Retry lookup", Icon: IoRefresh, color: "text-brand-600 dark:text-brand-400" },
 ] as const;
 type Action = (typeof actions)[number]["id"];
+type RetryResult = { outcome: "accepted" | "rejected" | "review" | "failed"; reason: string };
 const pageSize = 10;
 
 export default function ReviewList({ batchId, records, onUpdate }: {
@@ -42,8 +43,13 @@ export default function ReviewList({ batchId, records, onUpdate }: {
     setEditing(serialNumber);
     setDraft(undefined);
     try {
-      const contact = await scraperRequest<Partial<ReviewContact>>("review", "PATCH", { batchId, serialNumber, action: "preview" });
-      if (request === preview.current) setDraft(contact);
+      const contact = await scraperRequest<Partial<ReviewContact> | RetryResult>("review", "PATCH", { batchId, serialNumber, action: "preview" });
+      if ("outcome" in contact) {
+        setResolved((previous) => [...previous, serialNumber]);
+        if (request === preview.current) setEditing(undefined);
+        onUpdate();
+        toast.success(contact.reason);
+      } else if (request === preview.current) setDraft(contact);
     } catch (error) {
       if (request === preview.current) {
         toast.error(error instanceof Error ? error.message : "Could not prefill the contact.");
@@ -55,19 +61,21 @@ export default function ReviewList({ batchId, records, onUpdate }: {
   async function handle(action: Action, serialNumber: string, row: HTMLElement | null, contact?: object) {
     setPending({ serial: serialNumber, action });
     try {
-      const result = await scraperRequest<{ reason: string } | undefined>(
+      const result = await scraperRequest<RetryResult | undefined>(
         "review", "PATCH", { batchId, serialNumber, action, contact },
       );
-      if (action !== "retry" && row && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const finished = action !== "retry" || result?.outcome === "accepted" || result?.outcome === "rejected";
+      if (finished && row && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         await row.animate(
           [{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: "translateX(12px)" }],
           { duration: 160, easing: "ease-in", fill: "forwards" },
         ).finished.catch(() => {});
       }
-      if (action !== "retry") setResolved((previous) => [...previous, serialNumber]);
+      if (finished) setResolved((previous) => [...previous, serialNumber]);
       if (action === "accept") setEditing(undefined);
       onUpdate();
-      toast.success(result?.reason ?? (action === "accept" ? "Lead added to the pool." : "Record rejected."));
+      if (result?.outcome === "failed") toast.error(result.reason);
+      else toast.success(result?.reason ?? (action === "accept" ? "Lead added to the pool." : "Record rejected."));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update the record.");
       setPending(undefined);
