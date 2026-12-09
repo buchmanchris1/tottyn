@@ -1,6 +1,7 @@
-# Permit only the mobile build inputs. EAS evaluates this from the repository root.
+# EAS copies from the Git root. Re-include each directory itself so the
+# archive copier can descend into it before it applies the file rules.
 /*
-!/mobile/
+!/mobile
 /mobile/*
 !/mobile/App.tsx
 !/mobile/index.ts
@@ -9,9 +10,10 @@
 !/mobile/package.json
 !/mobile/package-lock.json
 !/mobile/tsconfig.json
-!/mobile/assets/
-!/mobile/logo/
-!/mobile/src/
+!/mobile/eslint.config.js
+!/mobile/assets
+!/mobile/logo
+!/mobile/src
 !/mobile/google-services.json
 
 # Keep any local secrets or signing material out of permitted subdirectories as well.
@@ -24,3 +26,11 @@
 *.keystore
 *firebase-adminsdk*.json
 credentials.json
+node_modules
+.expo
+android
+ios
+dist
+build
+coverage
+*.log
