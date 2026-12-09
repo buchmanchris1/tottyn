@@ -3,12 +3,9 @@ import { getRandomBytesAsync } from "expo-crypto";
 import { apiUrl } from "./environment";
 
 const storeKey = "tottyn.device.credential";
-const permissionKey = "tottyn.device.permission-requested";
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 export const credentialStore = {
   get: () => SecureStore.getItemAsync(storeKey, options),
-  hasRequestedPermission: () => SecureStore.getItemAsync(permissionKey, options),
-  recordPermissionRequest: () => SecureStore.setItemAsync(permissionKey, "1", options),
   async getOrCreate() {
     const existing = await SecureStore.getItemAsync(storeKey, options);
     if (existing) return existing;

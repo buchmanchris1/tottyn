@@ -2,15 +2,15 @@ import { isRunningInExpoGo } from "expo";
 import type * as Notifications from "expo-notifications";
 import * as Application from "expo-application";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import { apiUrl } from "../services/environment";
 import { credentialStore, DeviceApiError, updateDevice } from "../services/device-api";
 
-export type Status = "Connecting" | "Enabled" | "Pending Approval" | "Disabled" | "Not Connected" | "Offline" | "Unavailable" | "Expo Go Preview";
-type Connection = { status: Status; description: string; action?: "enable" | "settings" | "retry" | "preview" };
+export type Status = "Connecting" | "Connected" | "Notifications enabled" | "Pending Approval" | "Disabled" | "Not Connected" | "Offline" | "Unavailable";
+type Connection = { status: Status; description?: string; action?: "retry" };
 
 const connecting: Connection = { status: "Connecting", description: "Checking this device…" };
-const enabled: Connection = { status: "Enabled", description: "You're connected to Tottyn." };
+const connected: Connection = { status: "Connected" };
 
 function permissionGranted(permissions: Notifications.NotificationPermissionsStatus, notifications: typeof Notifications) {
   return Platform.OS === "ios"
@@ -33,25 +33,14 @@ async function getNativeToken(notifications: typeof Notifications) {
 }
 
 export function useDeviceRegistration() {
-  const [connection, setConnection] = useState<Connection>(() => isRunningInExpoGo() ? {
-    status: "Expo Go Preview",
-    description: "Try a local test notification. Remote alerts are available in the standalone app.",
-    action: "preview",
-  } : connecting);
+  const expoGo = isRunningInExpoGo();
+  const [connection, setConnection] = useState<Connection>(expoGo ? { status: "Disabled" } : connecting);
+  const [allowed, setAllowed] = useState(false);
   const refresh = useRef<(requestPermission?: boolean) => void>(() => undefined);
 
   useEffect(() => {
-    if (isRunningInExpoGo()) {
-      refresh.current = () => {
-        void import("./local-preview").then(({ sendLocalPreview }) => sendLocalPreview()).then((description) => {
-          setConnection((state) => ({ ...state, description }));
-        }).catch(() => {
-          setConnection((state) => ({ ...state, description: "Local notification preview is unavailable on this device." }));
-        });
-      };
-      return;
-    }
     let mounted = true;
+    let checkedPermission = !expoGo;
     let queue = Promise.resolve();
     let pending = false;
     let requestPermission = false;
@@ -60,29 +49,34 @@ export function useDeviceRegistration() {
     const show = (next: Connection) => { if (mounted) setConnection(next); };
 
     async function synchronize(prompt: boolean) {
-      if (!apiUrl || Application.applicationId !== "com.tottyn.companion") {
-        show({ status: "Unavailable", description: "Use a configured Tottyn native build." });
-        return;
-      }
       show(connecting);
       try {
+        checkedPermission = true;
+        const remote = !expoGo && apiUrl && Application.applicationId === "com.tottyn.companion";
         const platform = Platform.OS as "android" | "ios";
         const notifications = await import("expo-notifications");
         const { configureNotifications } = await import("./config");
         await configureNotifications();
         let permissions = await notifications.getPermissionsAsync();
-        const firstPrompt = !await credentialStore.hasRequestedPermission();
-        if ((prompt || firstPrompt) && permissions.canAskAgain && !permissionGranted(permissions, notifications)) {
-          await credentialStore.recordPermissionRequest();
-          permissions = await notifications.requestPermissionsAsync();
+        if (prompt) {
+          if (!permissionGranted(permissions, notifications) && permissions.canAskAgain) {
+            permissions = await notifications.requestPermissionsAsync();
+          } else {
+            await openNotificationSettings();
+          }
         }
-        if (!permissionGranted(permissions, notifications)) {
-          const credential = await credentialStore.get();
+        const granted = permissionGranted(permissions, notifications);
+        if (mounted) setAllowed(granted);
+        if (!granted) {
+          const credential = remote ? await credentialStore.get() : null;
           if (credential) await updateDevice(credential, platform, null).catch(() => undefined);
           show({
             status: "Disabled", description: "Allow notifications to receive Tottyn alerts.",
-            action: permissions.canAskAgain ? "enable" : "settings",
           });
+          return;
+        }
+        if (!remote) {
+          show({ status: "Notifications enabled" });
           return;
         }
 
@@ -91,7 +85,7 @@ export function useDeviceRegistration() {
         if (typeof token !== "string") throw new Error("Native push token is unavailable");
         const credential = await credentialStore.getOrCreate();
         const device = await updateDevice(credential, platform, token);
-        show(device.status === "approved" ? enabled : {
+        show(device.status === "approved" ? connected : {
           status: "Pending Approval",
           description: `Share device code ${device.id.slice(-8).toUpperCase()} with your Tottyn administrator. Check again after approval.`,
           action: "retry",
@@ -129,8 +123,10 @@ export function useDeviceRegistration() {
     }
 
     refresh.current = schedule;
-    const foreground = AppState.addEventListener("change", (state) => { if (state === "active") schedule(); });
-    void import("expo-notifications").then((notifications) => {
+    const foreground = AppState.addEventListener("change", (state) => {
+      if (state === "active" && checkedPermission) schedule();
+    });
+    if (!expoGo && apiUrl) void import("expo-notifications").then((notifications) => {
       if (!mounted) return;
       tokens = notifications.addPushTokenListener(({ data }) => {
         if (typeof data !== "string") return;
@@ -138,14 +134,28 @@ export function useDeviceRegistration() {
         schedule();
       });
     }).catch(() => undefined);
-    schedule();
+    if (!expoGo) schedule();
 
     return () => {
       mounted = false;
       foreground.remove();
       tokens?.remove();
     };
-  }, []);
+  }, [expoGo]);
 
-  return { connection, refresh: (prompt = false) => refresh.current(prompt) };
+  return { connection, allowed, refresh: (prompt = false) => refresh.current(prompt) };
+}
+
+async function openNotificationSettings() {
+  if (Platform.OS === "android" && Application.applicationId) {
+    try {
+      await Linking.sendIntent("android.settings.APP_NOTIFICATION_SETTINGS", [
+        { key: "android.provider.extra.APP_PACKAGE", value: Application.applicationId },
+      ]);
+      return;
+    } catch {
+      // Fall back to the general app settings screen.
+    }
+  }
+  await Linking.openSettings();
 }

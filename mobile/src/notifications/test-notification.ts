@@ -2,14 +2,18 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { configureNotifications } from "./config";
 
-export async function sendLocalPreview() {
+export async function sendTestNotification() {
   await configureNotifications();
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
-  if (!permission.granted) return "Allow Expo Go notifications in device settings to try a local test.";
+  if (!permission.granted) return false;
   await Notifications.scheduleNotificationAsync({
-    content: { title: "Tottyn preview", body: "This is a local test notification.", sound: "default" },
-    trigger: Platform.OS === "android" ? { channelId: "updates" } : null,
+    content: { title: "TOTTYN", body: "Your test notification arrived.", sound: "default", data: { localTest: true } },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: 10,
+      ...(Platform.OS === "android" ? { channelId: "updates" } : {}),
+    },
   });
-  return "Local test sent. Remote alerts are available in the standalone app.";
+  return true;
 }

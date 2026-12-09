@@ -9,7 +9,7 @@ const icon = "./assets/icon.png";
 const environment = process.env.EXPO_PUBLIC_MOBILE_ENVIRONMENT;
 const profile = process.env.EAS_BUILD_PROFILE;
 
-if (profile && (!environment || !process.env.EXPO_PUBLIC_API_URL || !process.env.EXPO_PUBLIC_DASHBOARD_URL)) {
+if (profile === "production" && (!process.env.EXPO_PUBLIC_API_URL || !process.env.EXPO_PUBLIC_DASHBOARD_URL)) {
   throw new Error("Set the mobile environment, API URL and dashboard URL in the EAS environment.");
 }
 if (profile && profile !== environment) {
@@ -27,14 +27,19 @@ if (profile) {
     throw new Error("The Firebase client file must match Tottyn's Firebase project and Android package.");
   }
 }
-for (const value of [process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_DASHBOARD_URL]) {
+for (const [target, value] of [
+  ["api", process.env.EXPO_PUBLIC_API_URL],
+  ["dashboard", process.env.EXPO_PUBLIC_DASHBOARD_URL],
+] as const) {
+  if (environment === "notification-test" && target === "api") continue;
   if (!value) continue;
   const url = new URL(value);
   if (url.username || url.password || url.pathname !== "/" || url.search || url.hash || (url.protocol !== "https:" &&
-      (environment !== "development" || url.protocol !== "http:"))) {
+      (!(environment === "development" || (environment === "notification-test" && target === "dashboard")) ||
+        url.protocol !== "http:"))) {
     throw new Error("Tottyn requires HTTPS URLs outside local development.");
   }
-  if (profile && (!url.hostname.includes(".") || isIP(url.hostname) ||
+  if (profile === "production" && (!url.hostname.includes(".") || isIP(url.hostname) ||
       /(^|\.)(localhost|local|internal|test|invalid|example)\.?$/i.test(url.hostname))) {
     throw new Error("EAS production builds require public HTTPS origins.");
   }
@@ -42,7 +47,7 @@ for (const value of [process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_DA
 
 const versionCode = Number(process.env.ANDROID_VERSION_CODE || 1);
 const config: ExpoConfig = {
-  name: "Tottyn",
+  name: "TOTTYN",
   owner: "syeddhassannaali",
   slug: "tottyn-companion",
   version: "1.0.0",
@@ -72,8 +77,8 @@ const config: ExpoConfig = {
     }],
     ["expo-secure-store", { configureAndroidBackup: true, faceIDPermission: false }],
     ["expo-splash-screen", {
-      image: "./assets/splash.png", imageWidth: 72, backgroundColor: "#f9fafb",
-      dark: { backgroundColor: "#101828" },
+      image: "./assets/splash.png", imageWidth: 272, backgroundColor: "#f9fafb",
+      dark: { image: "./assets/splash-dark.png", backgroundColor: "#101828" },
     }],
     "expo-font",
   ],

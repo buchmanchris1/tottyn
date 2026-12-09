@@ -12,7 +12,17 @@ npm run dev
 
 Connect the phone and the computer to the same private Wi-Fi, then scan the terminal QR in Expo Go. Use an Expo Go version that supports SDK 58. Set `mobile/.env` from `.env.example`. This workstation uses `http://192.168.0.100:4000` for the API and `http://192.168.0.100:3000` for the dashboard. For dashboard login on the phone, set `ADMIN_LAN_ORIGIN=http://192.168.0.100:3000` in the admin's local environment. Keep its normal `ADMIN_ORIGIN` configured. Allow ports 3000, 4000, and 8081 only on the trusted local subnet if Windows Firewall blocks them.
 
-Expo Go shows **Expo Go Preview** and offers a local test notification. It never registers a device with Tottyn. Real FCM registration, administrator approval, and system push delivery require the standalone app. [Expo notification capabilities](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/)
+Expo Go can schedule a local test notification. Real FCM registration and administrator approval require the production app. Use the standalone notification-test APK to check native appearance and local delivery without the Expo Go runtime warnings. [Expo notification capabilities](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/)
+
+## Test notifications on a standalone APK
+
+```powershell
+npx eas-cli@latest build --platform android --profile notification-test
+```
+
+Install the APK, tap **Allow notifications**, then tap **Test Notification**. Go to the home screen or lock the phone after the app confirms scheduling. Android schedules the notification for 10 seconds later. Device permissions, battery settings and Do Not Disturb can affect when it appears. Tapping the permission checkbox after granting it opens the system notification settings.
+
+This profile disables remote registration and delivery. **Notifications enabled** confirms OS permission only. The production app shows **Connected** after administrator approval.
 
 ## Build the standalone APK when ready
 

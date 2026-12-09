@@ -8,6 +8,7 @@ export function listenForNotificationTaps(onError: () => void) {
     if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || request.identifier === handled) return;
     handled = request.identifier;
     Notifications.clearLastNotificationResponse();
+    if (request.content.data?.localTest === true) return;
     void openDashboard(request.content.data?.destination).catch(onError);
   };
   const subscription = Notifications.addNotificationResponseReceivedListener(open);

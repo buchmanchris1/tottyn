@@ -1,6 +1,16 @@
 {
   "cli": { "appVersionSource": "remote" },
   "build": {
+    "notification-test": {
+      "environment": "development",
+      "distribution": "internal",
+      "credentialsSource": "remote",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_MOBILE_ENVIRONMENT": "notification-test",
+        "EXPO_PUBLIC_DASHBOARD_URL": "http://192.168.0.100:3000"
+      }
+    },
     "production": {
       "environment": "production",
       "distribution": "internal",
