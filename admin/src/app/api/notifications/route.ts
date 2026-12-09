@@ -1,11 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { sessionCookie } from "@/utils/session-cookie";
+import { acceptsAdminOrigin } from "@/utils/admin-origin";
 
 const headers = { "Cache-Control": "no-store" };
 
 async function handle(request: NextRequest) {
   const read = request.method === "GET";
-  if (!read && (!process.env.ADMIN_ORIGIN || request.headers.get("origin") !== process.env.ADMIN_ORIGIN)) {
+  if (!read && !acceptsAdminOrigin(request)) {
     return new NextResponse(null, { status: 403, headers });
   }
   const token = request.cookies.get(sessionCookie)?.value;

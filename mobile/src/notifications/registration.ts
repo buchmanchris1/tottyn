@@ -1,28 +1,28 @@
-import * as Notifications from "expo-notifications";
+import { isRunningInExpoGo } from "expo";
+import type * as Notifications from "expo-notifications";
 import * as Application from "expo-application";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { apiUrl } from "../services/environment";
 import { credentialStore, DeviceApiError, updateDevice } from "../services/device-api";
-import { configureNotifications } from "./config";
 
-export type Status = "Connecting" | "Enabled" | "Pending Approval" | "Disabled" | "Not Connected" | "Offline" | "Unavailable";
-type Connection = { status: Status; description: string; action?: "enable" | "settings" | "retry" };
+export type Status = "Connecting" | "Enabled" | "Pending Approval" | "Disabled" | "Not Connected" | "Offline" | "Unavailable" | "Expo Go Preview";
+type Connection = { status: Status; description: string; action?: "enable" | "settings" | "retry" | "preview" };
 
 const connecting: Connection = { status: "Connecting", description: "Checking this device…" };
 const enabled: Connection = { status: "Enabled", description: "You're connected to Tottyn." };
 
-function permissionGranted(permissions: Notifications.NotificationPermissionsStatus) {
+function permissionGranted(permissions: Notifications.NotificationPermissionsStatus, notifications: typeof Notifications) {
   return Platform.OS === "ios"
-    ? permissions.ios?.status === Notifications.IosAuthorizationStatus.AUTHORIZED
+    ? permissions.ios?.status === notifications.IosAuthorizationStatus.AUTHORIZED
     : permissions.granted;
 }
 
-async function getNativeToken() {
+async function getNativeToken(notifications: typeof Notifications) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      Notifications.getDevicePushTokenAsync(),
+      notifications.getDevicePushTokenAsync(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("Native push token timed out")), 12000);
       }),
@@ -33,15 +33,30 @@ async function getNativeToken() {
 }
 
 export function useDeviceRegistration() {
-  const [connection, setConnection] = useState(connecting);
+  const [connection, setConnection] = useState<Connection>(() => isRunningInExpoGo() ? {
+    status: "Expo Go Preview",
+    description: "Try a local test notification. Remote alerts are available in the standalone app.",
+    action: "preview",
+  } : connecting);
   const refresh = useRef<(requestPermission?: boolean) => void>(() => undefined);
 
   useEffect(() => {
+    if (isRunningInExpoGo()) {
+      refresh.current = () => {
+        void import("./local-preview").then(({ sendLocalPreview }) => sendLocalPreview()).then((description) => {
+          setConnection((state) => ({ ...state, description }));
+        }).catch(() => {
+          setConnection((state) => ({ ...state, description: "Local notification preview is unavailable on this device." }));
+        });
+      };
+      return;
+    }
     let mounted = true;
     let queue = Promise.resolve();
     let pending = false;
     let requestPermission = false;
     let rotatedToken: string | undefined;
+    let tokens: { remove(): void } | undefined;
     const show = (next: Connection) => { if (mounted) setConnection(next); };
 
     async function synchronize(prompt: boolean) {
@@ -52,14 +67,16 @@ export function useDeviceRegistration() {
       show(connecting);
       try {
         const platform = Platform.OS as "android" | "ios";
+        const notifications = await import("expo-notifications");
+        const { configureNotifications } = await import("./config");
         await configureNotifications();
-        let permissions = await Notifications.getPermissionsAsync();
+        let permissions = await notifications.getPermissionsAsync();
         const firstPrompt = !await credentialStore.hasRequestedPermission();
-        if ((prompt || firstPrompt) && permissions.canAskAgain && !permissionGranted(permissions)) {
+        if ((prompt || firstPrompt) && permissions.canAskAgain && !permissionGranted(permissions, notifications)) {
           await credentialStore.recordPermissionRequest();
-          permissions = await Notifications.requestPermissionsAsync();
+          permissions = await notifications.requestPermissionsAsync();
         }
-        if (!permissionGranted(permissions)) {
+        if (!permissionGranted(permissions, notifications)) {
           const credential = await credentialStore.get();
           if (credential) await updateDevice(credential, platform, null).catch(() => undefined);
           show({
@@ -69,7 +86,7 @@ export function useDeviceRegistration() {
           return;
         }
 
-        const token = rotatedToken ?? (await getNativeToken()).data;
+        const token = rotatedToken ?? (await getNativeToken(notifications)).data;
         rotatedToken = undefined;
         if (typeof token !== "string") throw new Error("Native push token is unavailable");
         const credential = await credentialStore.getOrCreate();
@@ -113,17 +130,20 @@ export function useDeviceRegistration() {
 
     refresh.current = schedule;
     const foreground = AppState.addEventListener("change", (state) => { if (state === "active") schedule(); });
-    const tokens = Notifications.addPushTokenListener(({ data }) => {
-      if (typeof data !== "string") return;
-      rotatedToken = data;
-      schedule();
-    });
+    void import("expo-notifications").then((notifications) => {
+      if (!mounted) return;
+      tokens = notifications.addPushTokenListener(({ data }) => {
+        if (typeof data !== "string") return;
+        rotatedToken = data;
+        schedule();
+      });
+    }).catch(() => undefined);
     schedule();
 
     return () => {
       mounted = false;
       foreground.remove();
-      tokens.remove();
+      tokens?.remove();
     };
   }, []);
 

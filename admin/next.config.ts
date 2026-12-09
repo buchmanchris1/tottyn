@@ -1,6 +1,9 @@
 ﻿import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: process.env.ADMIN_LAN_ORIGIN
+    ? [new URL(process.env.ADMIN_LAN_ORIGIN).hostname]
+    : [],
   experimental: {
     globalNotFound: true,
   },

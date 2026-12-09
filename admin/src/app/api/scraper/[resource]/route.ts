@@ -1,6 +1,7 @@
 import { setTimeout } from "node:timers/promises";
 import { type NextRequest, NextResponse } from "next/server";
 import { sessionCookie } from "@/utils/session-cookie";
+import { acceptsAdminOrigin } from "@/utils/admin-origin";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -12,7 +13,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ reso
       && !(resource === "review" && request.method === "PATCH")) {
     return new NextResponse(null, { status: 404, headers });
   }
-  if (!read && (!process.env.ADMIN_ORIGIN || request.headers.get("origin") !== process.env.ADMIN_ORIGIN)) {
+  if (!read && !acceptsAdminOrigin(request)) {
     return NextResponse.json({ error: { message: "Invalid request origin." } }, { status: 403, headers });
   }
   const token = request.cookies.get(sessionCookie)?.value;

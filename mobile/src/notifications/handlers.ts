@@ -1,12 +1,5 @@
 import * as Notifications from "expo-notifications";
-import { Linking } from "react-native";
-import { destinationUrl } from "../services/environment";
-
-export async function openDashboard(destination?: unknown) {
-  const url = destinationUrl(destination);
-  if (!url) throw new Error("Dashboard URL unavailable");
-  await Linking.openURL(url.href);
-}
+import { openDashboard } from "../services/open-dashboard";
 
 export function listenForNotificationTaps(onError: () => void) {
   let handled: string | undefined;

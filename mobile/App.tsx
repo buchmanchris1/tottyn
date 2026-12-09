@@ -2,13 +2,14 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Outfit_400Regular } from "@expo-google-fonts/outfit/400Regular";
 import { Outfit_600SemiBold } from "@expo-google-fonts/outfit/600SemiBold";
 import { useFonts } from "expo-font";
+import { isRunningInExpoGo } from "expo";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator, Image, Linking, Pressable, ScrollView, StatusBar,
   StyleSheet, Text, View, useColorScheme,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { listenForNotificationTaps, openDashboard } from "./src/notifications/handlers";
+import { openDashboard } from "./src/services/open-dashboard";
 import { useDeviceRegistration } from "./src/notifications/registration";
 import { dashboardUrl } from "./src/services/environment";
 import { palettes } from "./src/theme/tokens";
@@ -23,13 +24,21 @@ function HomeScreen() {
   const [fontsLoaded] = useFonts({ Outfit_400Regular, Outfit_600SemiBold });
   const [browserError, setBrowserError] = useState(false);
 
-  useEffect(() => listenForNotificationTaps(() => setBrowserError(true)), []);
+  useEffect(() => {
+    if (isRunningInExpoGo()) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void import("./src/notifications/handlers").then(({ listenForNotificationTaps }) => {
+      if (active) unsubscribe = listenForNotificationTaps(() => setBrowserError(true));
+    }).catch(() => undefined);
+    return () => { active = false; unsubscribe?.(); };
+  }, []);
 
   const regular = fontsLoaded ? { fontFamily: "Outfit_400Regular" } : undefined;
   const semibold = fontsLoaded ? { fontFamily: "Outfit_600SemiBold" } : { fontWeight: "600" as const };
   const color = {
     Connecting: theme.icon, Enabled: theme.success, Disabled: theme.warning,
-    "Pending Approval": theme.warning,
+    "Pending Approval": theme.warning, "Expo Go Preview": theme.icon,
     "Not Connected": theme.muted, Offline: theme.warning, Unavailable: theme.error,
   }[connection.status];
 
@@ -39,7 +48,8 @@ function HomeScreen() {
   }
 
   const actionLabel = connection.action === "enable" ? "Enable notifications"
-    : connection.action === "settings" ? "Open device settings" : "Try again";
+    : connection.action === "settings" ? "Open device settings"
+      : connection.action === "preview" ? "Send local test" : "Try again";
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>

@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { backendAuth } from "@/utils/auth-server";
+import { acceptsAdminOrigin } from "@/utils/admin-origin";
 import { sessionCookie } from "@/utils/session-cookie";
 
 const headers = { "Cache-Control": "no-store" };
@@ -17,7 +18,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ oper
   }
   const origin = process.env.ADMIN_ORIGIN;
   if (!origin) return error(503, "The admin origin is not configured.");
-  if (request.headers.get("origin") !== origin) return error(403, "Invalid request origin.");
+  if (!acceptsAdminOrigin(request)) return error(403, "Invalid request origin.");
   const token = request.cookies.get(sessionCookie)?.value;
   if (!token && operation === "logout") return new NextResponse(null, { status: 204, headers });
   if (!token && operation !== "login") return error(401, "Please log in.");

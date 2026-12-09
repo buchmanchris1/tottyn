@@ -1,83 +1,40 @@
 # Tottyn notification companion
 
-Install the standalone APK, open Tottyn, and allow notifications. The app registers automatically and shows a device code while it waits for an administrator to approve it. After approval, tap **Try again** or reopen the app. **Open App** and notification taps open the dashboard in the default browser. The dashboard handles login.
+Tottyn has one screen for notification status and an **Open App** button that launches the authenticated dashboard in the phone's browser.
 
-## 1. Configure Firebase and the backend
-
-Register Android app `com.tottyn.companion` in Firebase and enable FCM HTTP v1. Place the matching `google-services.json` in `mobile/` or point `GOOGLE_SERVICES_JSON` to the file. Give a Firebase service account send access to the project and set `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` and `FCM_PRIVATE_KEY` on the backend. Keep those credentials out of the mobile app.
-
-Set `MOBILE_PUSH_ENABLED=1` in the backend environment, then apply the migration before starting the updated server.
-
-```powershell
-cd backend
-npm ci
-npm run db:migrate
-npm start
-```
-
-Approved registrations from earlier releases remain approved. Pending registrations expire after 24 hours. The delivery queue only includes approved devices whose account still has the Admin role. The worker rechecks this before dispatch.
-
-## 2. Set the production app configuration
-
-From `mobile/`, copy the example when creating a new local environment file and fill in its values.
+## Develop on Android with Expo Go
 
 ```powershell
 cd mobile
-Copy-Item .env.example .env
-npm ci
+npm install
+npm run dev
 ```
 
-Set `EXPO_PUBLIC_MOBILE_ENVIRONMENT=production`. Set `EXPO_PUBLIC_API_URL` to the externally reachable HTTPS Express API origin and `EXPO_PUBLIC_DASHBOARD_URL` to the HTTPS web dashboard origin. These are origins without paths, credentials, queries, or fragments. Keep preview and development connected to their own backend and Firebase projects.
+Connect the phone and the computer to the same private Wi-Fi, then scan the terminal QR in Expo Go. Use an Expo Go version that supports SDK 57. Set `mobile/.env` from `.env.example`. This workstation uses `http://192.168.0.100:4000` for the API and `http://192.168.0.100:3000` for the dashboard. For dashboard login on the phone, set `ADMIN_LAN_ORIGIN=http://192.168.0.100:3000` in the admin's local environment. Keep its normal `ADMIN_ORIGIN` configured. Allow ports 3000, 4000, and 8081 only on the trusted local subnet if Windows Firewall blocks them.
 
-## 3. Install Android tools and create a release key
+Expo Go shows **Expo Go Preview** and offers a local test notification. It never registers a device with Tottyn. Real FCM registration, administrator approval, and system push delivery require the standalone app. [Expo notification capabilities](https://docs.expo.dev/versions/v57.0.0/sdk/notifications/)
 
-Install Node.js 22.13 or newer, JDK 17, and Android Studio with Android SDK Command-line Tools (latest). Set `JAVA_HOME` to the JDK directory and `ANDROID_HOME` to the SDK directory, typically `%LOCALAPPDATA%\Android\Sdk`. With a new PowerShell session, run:
+## Build the standalone APK when ready
 
-```powershell
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" --licenses
-& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
-```
-
-For the **first** release, generate a key outside the repository. If an APK was already distributed, use its existing signing key instead.
-
-```powershell
-& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v -storetype PKCS12 -keystore "$env:USERPROFILE\tottyn-release.p12" -alias tottyn -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Set `ANDROID_KEYSTORE` to that file, `ANDROID_KEY_ALIAS=tottyn`, and `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_PASSWORD` to the key's passwords in the ignored local `.env` or a secret environment. For a keytool-generated PKCS12 store, set both passwords to the store password. Keep a secure backup of the original key and preserve it for every subsequent update. Set `ANDROID_VERSION_CODE` higher than every distributed release, including EAS builds.
-
-## 4. Build and distribute
+Set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_DASHBOARD_URL` to public HTTPS origins in the linked EAS project's **production** environment. EAS sets `EXPO_PUBLIC_MOBILE_ENVIRONMENT=production` through the build profile. Keep the Android Firebase client file at `mobile/google-services.json` for `com.tottyn.companion`. The repository-root `.easignore` permits that client file and excludes the backend, local environment files and signing keys. Firebase service-account credentials belong only on the backend.
 
 ```powershell
 cd mobile
 npm run build:apk
-Get-Item .\dist\tottyn.apk
 ```
 
-The command validates release settings, runs Expo prebuild and Gradle, verifies the APK signature, and writes `mobile/dist/tottyn.apk` on success. If the command fails, an older APK may still be in that folder. Send the newly generated file through WhatsApp as a document. Android may ask the recipient to allow installation from the app opening the file. The recipient needs no developer account or companion software.
+Use the existing Tottyn EAS project and its remote signing credentials. The production profile builds a signed APK and increments the Android version code for updates.
 
-EAS is optional. For a cloud-built APK, configure its preview environment and the same signing key, then run `npx eas-cli build --platform android --profile preview`. EAS production remains an AAB build. iOS remains available separately through `npx eas-cli build --platform ios --profile preview` after configuring Apple signing and the APNs values in `backend/.env.mobile.example`.
+After installing the signed APK, allow notifications and match the phone's device code against `GET /api/mobile/admin/devices`. Use the existing signed-in Admin API session to call `POST /api/mobile/admin/devices/:id/approve`. Reopen Tottyn or tap **Try again**. Revoke with `DELETE /api/mobile/admin/devices/:id`. Validate the backend migration and start the push worker with `MOBILE_PUSH_ENABLED=1` and the backend-only FCM credentials before testing.
 
-## 5. Approve the device and test
+Test actual notifications on a signed build in the foreground, background and normally closed states. System permissions, Focus, battery controls and force-stop can affect delivery.
 
-Use PowerShell to sign in through the existing backend, list devices, and approve the UUID that matches the code on the phone. Keep the session token out of command history and logs.
+## Checks
 
 ```powershell
-$api = "https://YOUR-EXPRESS-API-ORIGIN"
-$login = Get-Credential -Message "Tottyn administrator"
-$session = Invoke-RestMethod -Uri "$api/api/auth/login" -Method Post -ContentType "application/json" -Body (@{
-  username = $login.UserName
-  password = $login.GetNetworkCredential().Password
-} | ConvertTo-Json)
-$headers = @{ Authorization = "Bearer $($session.token)" }
-Invoke-RestMethod -Uri "$api/api/mobile/admin/devices" -Headers $headers
-$id = Read-Host "Paste the full ID that matches the device code"
-Invoke-RestMethod -Uri "$api/api/mobile/admin/devices/$id/approve" -Method Post -Headers $headers
-
-# To revoke a device when needed
-Invoke-RestMethod -Uri "$api/api/mobile/admin/devices/$id" -Method Delete -Headers $headers
+npm run typecheck
+npm run lint
+npm run doctor
+npx expo config --type public
+npx eas-cli@latest project:info
 ```
-
-Run the revoke command only when removing access. After approval, confirm **Enabled** on the phone and trigger a scraper milestone in a test environment. Check foreground, background, normally closed and lock-screen presentation, notification taps, and **Open App**. Confirm that pending devices receive nothing and revoked devices receive no new deliveries. OS permission, Focus, network, battery controls, and force-stop settings can affect delivery. A provider-accepted push cannot be recalled.
-
-Local checks from `mobile/` are `npm run typecheck`, `npm run lint`, `npx expo install --check`, `npm run doctor`, and `npm run config:check`. [Expo Android setup](https://docs.expo.dev/get-started/set-up-your-environment/) · [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)

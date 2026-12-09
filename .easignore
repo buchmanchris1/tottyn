@@ -1,0 +1,26 @@
+# Permit only the mobile build inputs. EAS evaluates this from the repository root.
+/*
+!/mobile/
+/mobile/*
+!/mobile/App.tsx
+!/mobile/index.ts
+!/mobile/app.config.ts
+!/mobile/eas.json
+!/mobile/package.json
+!/mobile/package-lock.json
+!/mobile/tsconfig.json
+!/mobile/assets/
+!/mobile/logo/
+!/mobile/src/
+!/mobile/google-services.json
+
+# Keep any local secrets or signing material out of permitted subdirectories as well.
+.env*
+*.key
+*.pem
+*.p8
+*.p12
+*.jks
+*.keystore
+*firebase-adminsdk*.json
+credentials.json
