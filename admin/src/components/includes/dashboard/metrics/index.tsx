@@ -11,17 +11,19 @@ export default function EcommerceMetrics() {
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6">
       <MetricCard
         icon={<UsersIcon />}
-        title={"Customers"}
+        title={"Lead acquisition"}
         value="3,782"
         change="11.01%"
-        direction="up"
+        direction="down"
+        comparison="vs prior week"
       />
       <MetricCard
         icon={<BoxIcon />}
-        title={"Orders"}
+        title={"Email Sent"}
         value="5,359"
         change="9.05%"
-        direction="down"
+        direction="up"
+        comparison="vs prior week"
       />
     </div>
   );

@@ -1,12 +1,11 @@
 "use client";
 
-import { monthLabels } from "@/utils/ui-labels";
 import { useTheme } from "@/context/theme-context";
 import { ApexOptions, ApexTooltipCustomOpts } from "apexcharts";
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import CardHeader from "./card-header";
-import { getStatisticsSeries, monthKeys, type StatisticTab } from "./data";
+import { getStatisticsSeries, weekDays, type StatisticTab } from "./data";
 
 interface TooltipSeriesItem {
   name?: string;
@@ -19,26 +18,16 @@ const ReactApexChart = dynamic(() => import("react-apexcharts"), {
 export default function StatisticsChart() {
   const { theme } = useTheme();
   const [selectedTab, setSelectedTab] = useState<StatisticTab>("overview");
-  const [dateRangeFactor, setDateRangeFactor] = useState<number>(1);
-
-  const handleDateRangeChange = useCallback(([start, end]: [Date, Date]) => {
-    const days = Math.round(
-      Math.abs(end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24),
-    );
-    const factor = Math.max(0.6, Math.min(1.4, Number((days / 30).toFixed(2))));
-    setDateRangeFactor(factor);
-  }, []);
-
   const series = useMemo(
-    () => getStatisticsSeries(selectedTab, dateRangeFactor),
-    [selectedTab, dateRangeFactor],
+    () => getStatisticsSeries(selectedTab),
+    [selectedTab],
   );
 
   const colors = useMemo(() => {
     switch (selectedTab) {
-      case "sales":
+      case "acquisition":
         return ["#465FFF"];
-      case "revenue":
+      case "outreach":
         return ["#9CB9FF"];
       case "overview":
       default:
@@ -120,20 +109,19 @@ export default function StatisticsChart() {
               const formattedVal =
                 typeof val === "number" ? val.toLocaleString() : (val ?? "");
               return `
-                <div class="flex items-center gap-2">
-                  <div class="flex items-center gap-1.5">
+                <div class="flex items-center justify-between gap-4">
+                  <div class="flex min-w-32 items-center gap-2">
                     <span class="size-1.5 rounded-full shrink-0" style="background-color: ${color}"></span>
-                    <span class="w-13 text-xs text-gray-800 dark:text-white/90">${s.name ?? ""}</span>
-                    <span class="text-xs font-medium text-gray-400 dark:text-gray-500">:</span>
+                    <span class="whitespace-nowrap text-xs text-gray-800 dark:text-white/90">${s.name ?? ""}</span>
                   </div>
-                  <span class="text-xs font-medium text-gray-800 dark:text-white/90">${formattedVal}</span>
+                  <span class="shrink-0 ps-2 text-end text-xs font-medium tabular-nums text-gray-800 dark:text-white/90">${formattedVal}</span>
                 </div>
               `;
             })
             .join("");
 
           return `
-            <div class="min-w-32.5">
+            <div class="min-w-52 px-1">
               <p class="mb-1 text-[10px] leading-4 text-gray-500 dark:text-gray-400">${category}</p>
               <div class="flex flex-col gap-1">
                 ${rows}
@@ -144,7 +132,7 @@ export default function StatisticsChart() {
       },
       xaxis: {
         type: "category",
-        categories: monthKeys.map((key) => monthLabels[key]),
+        categories: weekDays,
         axisBorder: {
           show: false,
         },
@@ -204,14 +192,10 @@ export default function StatisticsChart() {
 
   return (
     <div className="rounded-2xl border border-gray-200 bg-white px-5 pt-5 pb-5 sm:px-6 sm:pt-6 dark:border-gray-800 dark:bg-white/3">
-      <CardHeader
-        selectedTab={selectedTab}
-        onTabChange={setSelectedTab}
-        onDateRangeChange={handleDateRangeChange}
-      />
+      <CardHeader selectedTab={selectedTab} onTabChange={setSelectedTab} />
 
       <div className="custom-scrollbar max-w-full overflow-x-auto">
-        <div className="min-w-250 xl:min-w-full">
+        <div className="min-w-full">
           <ReactApexChart
             options={options}
             series={series}

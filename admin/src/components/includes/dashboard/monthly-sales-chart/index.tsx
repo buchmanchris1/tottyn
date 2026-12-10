@@ -1,12 +1,11 @@
 "use client";
 
-import { monthLabels } from "@/utils/ui-labels";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTheme } from "@/context/theme-context";
 import { ApexOptions } from "apexcharts";
 import dynamic from "next/dynamic";
 import CardHeader from "./card-header";
-import { monthKeys, monthlySalesData } from "./data";
+import { weekDays, weeklyOutreachData } from "./data";
 
 // Dynamically import the ReactApexChart component
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
@@ -38,7 +37,7 @@ export default function MonthlySalesChart() {
     },
     dataLabels: {
       enabled: true,
-      formatter: (val: number) => `${(val / 100).toFixed(1)}%`,
+      formatter: (val: number) => `${Math.round(val)}`,
       offsetY: -20,
       style: {
         fontSize: "12px",
@@ -54,7 +53,7 @@ export default function MonthlySalesChart() {
       show: false,
     },
     xaxis: {
-      categories: monthKeys.map((key) => monthLabels[key]),
+      categories: [...weekDays],
       axisBorder: {
         show: false,
       },
@@ -124,14 +123,14 @@ export default function MonthlySalesChart() {
         show: false,
       },
       y: {
-        formatter: (val: number) => `${(val / 100).toFixed(1)}%`,
+        formatter: (val: number) => `${Math.round(val)}`,
       },
     },
   };
   const series = [
     {
-      name: "Sales",
-      data: [...monthlySalesData],
+      name: "Mails",
+      data: [...weeklyOutreachData],
     },
   ];
 

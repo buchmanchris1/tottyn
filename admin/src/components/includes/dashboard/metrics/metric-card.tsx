@@ -13,6 +13,7 @@ export interface MetricCardProps {
   title: string;
   value: string | number;
   change?: string;
+  comparison?: string;
   direction?: "up" | "down";
   badge?: React.ReactNode;
   className?: string;
@@ -24,6 +25,7 @@ export default function MetricCard({
   title,
   value,
   change,
+  comparison,
   direction = "up",
   badge,
   className,
@@ -40,7 +42,7 @@ export default function MetricCard({
         {icon}
       </div>
 
-      <div className="mt-5 flex items-end justify-between">
+      <div className="mt-5 flex items-end justify-between gap-3">
         <div>
           <span className="text-sm text-gray-500 dark:text-gray-400">
             {title}
@@ -50,18 +52,23 @@ export default function MetricCard({
           </h4>
         </div>
 
-        {badge !== undefined ? (
-          badge
-        ) : change ? (
-          <Badge color={direction === "down" ? "error" : "success"}>
-            {direction === "down" ? (
-              <ArrowDownIcon size={12} className="text-error-500" />
-            ) : (
-              <ArrowUpIcon width={13} height={12} />
-            )}
-            {change}
-          </Badge>
-        ) : null}
+        <div className="flex flex-col items-end gap-1">
+          {badge !== undefined ? (
+            badge
+          ) : change ? (
+            <Badge color={direction === "down" ? "error" : "success"}>
+              {direction === "down" ? (
+                <ArrowDownIcon size={12} className="text-error-500" />
+              ) : (
+                <ArrowUpIcon width={13} height={12} />
+              )}
+              {change}
+            </Badge>
+          ) : null}
+          {comparison ? (
+            <span className="text-xs text-gray-500 dark:text-gray-400">{comparison}</span>
+          ) : null}
+        </div>
       </div>
 
       {children}

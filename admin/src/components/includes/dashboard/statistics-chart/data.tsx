@@ -1,62 +1,37 @@
-export type StatisticTab = "overview" | "sales" | "revenue";
+export type StatisticTab = "overview" | "acquisition" | "outreach";
 
-export const monthKeys = [
-  "jan",
-  "feb",
-  "mar",
-  "apr",
-  "may",
-  "jun",
-  "jul",
-  "aug",
-  "sep",
-  "oct",
-  "nov",
-  "dec",
-] as const;
+export const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export const salesData = [
-  180, 190, 170, 160, 175, 165, 170, 205, 230, 210, 240, 235,
-];
+export const acquisitionData = [240, 220, 310, 270, 330, 260, 285];
 
-export const revenueData = [
-  40, 30, 50, 40, 55, 40, 70, 100, 110, 120, 150, 140,
-];
+export const outreachData = [210, 185, 270, 225, 290, 220, 250];
 
-export const getStatisticsSeries = (
-  tab: StatisticTab,
-  dateRangeFactor: number = 1,
-) => {
-  const scaledSales = salesData.map((val) => Math.round(val * dateRangeFactor));
-  const scaledRevenue = revenueData.map((val) =>
-    Math.round(val * dateRangeFactor),
-  );
-
+export const getStatisticsSeries = (tab: StatisticTab) => {
   switch (tab) {
-    case "sales":
+    case "acquisition":
       return [
         {
-          name: "Sales",
-          data: scaledSales,
+          name: "Leads acquired",
+          data: acquisitionData,
         },
       ];
-    case "revenue":
+    case "outreach":
       return [
         {
-          name: "Revenue",
-          data: scaledRevenue,
+          name: "Emails sent",
+          data: outreachData,
         },
       ];
     case "overview":
     default:
       return [
         {
-          name: "Sales",
-          data: scaledSales,
+          name: "Leads acquired",
+          data: acquisitionData,
         },
         {
-          name: "Revenue",
-          data: scaledRevenue,
+          name: "Emails sent",
+          data: outreachData,
         },
       ];
   }

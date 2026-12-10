@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import DashboardPage from "@/views/dashboard-page";
+import DashboardContent from "@/components/includes/dashboard/dashboard-content";
 import { requirePageRole } from "@/utils/auth-server";
 
 export const metadata: Metadata = {
@@ -11,5 +11,5 @@ export const metadata: Metadata = {
 
 export default async function Dashboard() {
   await requirePageRole(["Admin", "Developer"]);
-  return <DashboardPage />;
+  return <DashboardContent />;
 }

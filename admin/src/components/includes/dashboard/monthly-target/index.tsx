@@ -13,7 +13,7 @@ const ReactApexChart = dynamic(() => import("react-apexcharts"), {
 
 export default function MonthlyTarget() {
   const { theme } = useTheme();
-  const series = [75.55];
+  const series = [72];
   const options: ApexOptions = {
     colors: ["#9CB9FF"],
     chart: {
@@ -84,8 +84,8 @@ export default function MonthlyTarget() {
   };
 
   return (
-    <div className="flex h-full flex-col justify-between rounded-2xl border border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-white/3">
-      <div className="shadow-default flex flex-1 flex-col justify-between rounded-2xl bg-white px-5 pt-5 pb-5 sm:px-6 sm:pt-6 sm:pb-11 dark:bg-gray-900">
+    <div className="flex h-full flex-col justify-between rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+      <div className="flex flex-1 flex-col justify-between px-5 pt-5 pb-5 sm:px-6 sm:pt-6 sm:pb-8">
         <CardHeader />
 
         <div>
@@ -99,14 +99,12 @@ export default function MonthlyTarget() {
               />
             </div>
 
-            <span className="absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-600 dark:bg-green-500/15 dark:text-green-500">
-              +10%
+            <span className="absolute bottom-2.5 start-1/2 -translate-x-1/2 text-sm font-medium text-gray-500 dark:text-gray-400">
+              Inbox placement
             </span>
           </div>
           <p className="mx-auto mt-4.5 w-full max-w-95 text-center text-sm text-gray-500 sm:text-base dark:text-gray-400">
-            {
-              "You earn $3287 today, it's higher than last month. Keep up your good work!"
-            }
+            Based on current outreaching batch.
           </p>
         </div>
       </div>

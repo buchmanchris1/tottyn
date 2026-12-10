@@ -1,3 +1,5 @@
+"use client";
+
 import EcommerceMetrics from "@/components/includes/dashboard/metrics";
 import MonthlySalesChart from "@/components/includes/dashboard/monthly-sales-chart";
 import MonthlyTarget from "@/components/includes/dashboard/monthly-target";
