@@ -4,6 +4,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import { createAuthRouter } from "./routes/auth.ts";
+import { usersRouter } from "./routes/users.ts";
 import { mailProfilesRouter } from "./routes/mail-profiles.ts";
 import { mailboxesRouter } from "./routes/mailboxes.ts";
 import { bulkMailRouter } from "./routes/bulk-mail.ts";
@@ -29,6 +30,7 @@ export function createApp(redis: Redis) {
   app.use(express.json({ limit: "2mb" }));
 
   app.use("/api/auth", createAuthRouter(redis));
+  app.use("/api/users", usersRouter);
   app.use("/api/scraper", scraperRouter);
   app.use("/api/mailboxes", mailboxesRouter);
   app.use("/api/bmailers", bulkMailRouter);

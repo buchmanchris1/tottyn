@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres } from "../services/connections.ts";
 import { cleanText } from "../services/identity.ts";
-import { encryptMailboxPassword, invalidateMailboxTransport, MailboxSendError, mailboxKey, sendMailboxMail, type MailSend } from "../services/mailboxes.ts";
+import { encryptMailboxPassword, invalidateMailboxTransport, MailboxSendError, mailboxKey, sendMailboxMail, startMailboxHeartbeat, type MailSend } from "../services/mailboxes.ts";
 import { session } from "./auth.ts";
 
 export const mailboxesRouter = Router();
@@ -157,21 +157,23 @@ mailboxesRouter.post("/send", async (req, res) => {
       await client.query("ROLLBACK");
       return fail(res, 429, "All mailboxes have reached their daily limit or are unavailable.");
     }
-    const { rows: [job] } = await client.query("INSERT INTO tottyn_mail.sends(account_id,recipient,sender_name,subject,body,status,started_at) VALUES ($1,$2,$3,$4,$5,'sending',now()) RETURNING id",
+    const { rows: [job] } = await client.query("INSERT INTO tottyn_mail.sends(account_id,recipient,sender_name,subject,body,status,started_at,claimed_at,queue_entered_at,smtp_started_at) VALUES ($1,$2,$3,$4,$5,'sending',now(),now(),now(),now()) RETURNING id",
       [account.id, recipient, senderName, subjectText, body]);
     await client.query("UPDATE tottyn_mail.accounts SET last_selected_at=now() WHERE id=$1", [account.id]);
     await client.query("COMMIT");
     client.release();
     clientReleased = true;
     const mail: MailSend = { ...account, job_id: String(job.id), recipient, sender_name: senderName, subject: subjectText, body };
+    const stopHeartbeat = startMailboxHeartbeat(String(job.id));
     try {
       await sendMailboxMail(mail);
     } catch (error) {
+      stopHeartbeat();
       const message = error instanceof Error ? error.message : "The SMTP server could not send this email.";
       const status = error instanceof MailboxSendError && error.disposition === "unknown" ? "unknown" : "failed";
-      await postgres.query("UPDATE tottyn_mail.sends SET status=$2,message=$3 WHERE id=$1 AND status='sending'", [job.id, status, message]);
+      await postgres.query("UPDATE tottyn_mail.sends SET status=$2,outcome=$2,message=$3,finalized_at=clock_timestamp() WHERE id=$1 AND status='sending'", [job.id, status, message]);
       return fail(res, 502, message);
-    }
+    } finally { stopHeartbeat(); }
 
     const completion = await postgres.connect();
     try {
@@ -179,7 +181,8 @@ mailboxesRouter.post("/send", async (req, res) => {
       const { rows: [limits] } = await completion.query<{cooldown_min:number;cooldown_max:number}>(
         "SELECT cooldown_min,cooldown_max FROM tottyn_mail.settings FOR UPDATE");
       const cooldownSeconds = randomInt(limits.cooldown_min, limits.cooldown_max + 1);
-      await completion.query("UPDATE tottyn_mail.sends SET status='sent',sent_at=now(),message=NULL WHERE id=$1 AND status='sending'", [job.id]);
+      const acceptedAt=new Date();
+      await completion.query("UPDATE tottyn_mail.sends SET status='sent',outcome='sent',sent_at=$2,smtp_accepted_at=$2,finalized_at=clock_timestamp(),message=NULL WHERE id=$1 AND status='sending'", [job.id,acceptedAt]);
       await completion.query(
         "UPDATE tottyn_mail.settings SET next_send_at=now()+$1::integer*interval '1 second',cooldown_seconds=$1",
         [cooldownSeconds]);

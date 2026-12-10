@@ -114,9 +114,12 @@ export default function SendEmailForm() {
   async function sendEmail(values: ComposeFormData) {
     setPendingSend(true);
     try {
-      const result = await mailboxRequest<{
+    const result = await mailboxRequest<{
         status: "sent"; cooldownSeconds: number;
-      }>("/send", "POST", values);
+    }>("/send", "POST", {
+      ...values,
+      subjectFields: { ...values.fields, ...values.subjectFields },
+    });
       cooldownWasActive.current = result.cooldownSeconds > 0;
       setCooldownRemaining(result.cooldownSeconds);
       setPendingSend(false);
@@ -177,10 +180,6 @@ export default function SendEmailForm() {
                     if (name === "subject") clearSubjectFields();
                   }}
                 />
-                {name === "subject" && subjectInputs.map((field) => (
-                  <TemplateInput key={subject + field.key} group="subjectFields" field={field}
-                    register={register} error={errors.subjectFields?.[field.key]} />
-                ))}
                 {custom && showCustom && (
                   <Field data-invalid={Boolean(errors[custom])}>
                     <FieldLabel htmlFor={custom}>
@@ -212,7 +211,7 @@ export default function SendEmailForm() {
             <FieldError errors={[errors.recipient]} />
           </Field>
         </div>
-        {fields.length > 0 && (
+        {(fields.length > 0 || subjectInputs.length > 0) && (
           <section className="space-y-4 border-t border-gray-200 pt-6 dark:border-gray-800">
             <h4 className="text-base font-semibold text-gray-800 dark:text-white/90">
               Template Fields
@@ -224,6 +223,15 @@ export default function SendEmailForm() {
                   field={field}
                   register={register}
                   error={errors.fields?.[field.key]}
+                />
+              ))}
+              {subjectInputs.filter((field) => !fields.some((templateField) => templateField.key === field.key)).map((field) => (
+                <TemplateInput
+                  key={`subject-${subject}-${field.key}`}
+                  group="subjectFields"
+                  field={field}
+                  register={register}
+                  error={errors.subjectFields?.[field.key]}
                 />
               ))}
             </div>

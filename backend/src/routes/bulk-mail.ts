@@ -202,7 +202,7 @@ bulkMailRouter.post("/review/:id/retry", async(req,res)=>{
   } catch (error) { await client.query("ROLLBACK"); throw error; }
   finally { client.release(); }
   if (!(rowCount ?? 0)) return fail(res,409,"This email is no longer available to retry.");
-  await postgres.query(`UPDATE tottyn_mail.bulk_runs SET status='running',finished_at=NULL WHERE id=(SELECT run_id FROM tottyn_mail.bulk_recipients WHERE id=$1) AND status='completed'`,[req.params.id]);
+  await postgres.query(`UPDATE tottyn_mail.bulk_runs SET status='running',finished_at=NULL,updated_at=now() WHERE id=(SELECT run_id FROM tottyn_mail.bulk_recipients WHERE id=$1) AND status='completed'`,[req.params.id]);
   return res.sendStatus(202);
 });
 bulkMailRouter.delete("/review/:id", async(req,res)=>{

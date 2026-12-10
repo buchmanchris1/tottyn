@@ -13,9 +13,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
+import { Spinner } from "@/components/ui/spinner";
+import { shakeInvalidForm } from "@/utils/shake-invalid-inputs";
 import { emptyRecord } from "./data";
 import type { SettingsRecord, SettingsSection } from "./types";
 
@@ -23,7 +25,7 @@ interface RecordDialogProps {
   section: SettingsSection;
   record?: SettingsRecord;
   onClose: () => void;
-  onSave: (record: SettingsRecord) => void;
+  onSave: (record: SettingsRecord, credentials: { password: string; confirmPassword: string }) => Promise<void>;
 }
 
 const recordSchema = z.object({
@@ -43,6 +45,8 @@ export default function RecordDialog({
   onSave,
 }: RecordDialogProps) {
   const formId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [saving, setSaving] = useState(false);
   const schema = recordSchema.superRefine((values, context) => {
     for (const { name, label, type, options } of section.fields) {
       if (name === "confirmPassword") {
@@ -87,6 +91,9 @@ export default function RecordDialog({
           message: "Select an available role.",
         });
       }
+      if (name === "password" && value && value.length < 15) {
+        context.addIssue({ code: "custom", path: [name], message: "Use at least 15 characters." });
+      }
       if (
         value &&
         name === "username" &&
@@ -128,21 +135,31 @@ export default function RecordDialog({
     >
       <FormDialogContent title={`${record ? "Edit" : "Add"} ${section.item}`}>
         <form
+          ref={formRef}
           noValidate
           className="mt-4 space-y-6"
           onSubmit={handleSubmit(
-            ({ password, name, email, provider, username, role }) =>
-              onSave({
-                id: record?.id ?? crypto.randomUUID(),
-                name: name.trim(),
-                email: email.trim(),
-                provider: provider.trim(),
-                username: username.trim(),
-                role: role.trim(),
-                passwordConfigured: Boolean(
-                  password.trim() || record?.passwordConfigured,
-                ),
-              }),
+            async ({ password, confirmPassword, name, email, provider, username, role }) => {
+              setSaving(true);
+              try {
+                await onSave({
+                  id: record?.id ?? crypto.randomUUID(),
+                  name: name.trim(),
+                  email: email.trim(),
+                  provider: provider.trim(),
+                  username: username.trim(),
+                  role: role.trim(),
+                  passwordConfigured: Boolean(
+                    password.trim() || record?.passwordConfigured,
+                  ),
+                }, { password, confirmPassword });
+              } finally {
+                setSaving(false);
+              }
+            },
+            () => {
+              if (formRef.current) shakeInvalidForm(formRef.current);
+            },
           )}
         >
           <div className="grid gap-4 sm:grid-cols-2">
@@ -218,8 +235,16 @@ export default function RecordDialog({
                 </Button>
               }
             />
-            <Button type="submit">
-              {record ? "Save Changes" : `Add ${section.item}`}
+            <Button
+              type="submit"
+              className="relative h-10 w-40"
+              disabled={saving}
+              aria-busy={saving}
+            >
+              <span className={saving ? "invisible" : undefined}>
+                {record ? "Save Changes" : `Add ${section.item}`}
+              </span>
+              {saving && <Spinner className="absolute" aria-hidden="true" />}
             </Button>
           </DialogFooter>
         </form>

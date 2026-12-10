@@ -1,4 +1,3 @@
-import { emptyRecord } from "@/components/common/record-management/data";
 import type {
   SettingsRecord,
   SettingsSection,
@@ -22,14 +21,18 @@ export function userSettings(rows: SettingsRecord[]): SettingsSection {
   };
 }
 
-export const initialUsers = [
-  {
-    ...emptyRecord,
-    id: "user-example",
-    name: "Alex Morgan",
-    username: "alex",
-    email: "alex@example.com",
-    role: "Developer",
-    passwordConfigured: true,
-  },
-];
+export async function userRequest<T>(path = "", method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/users${path}`, {
+    method,
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => undefined);
+    throw new Error(payload?.error?.message ?? `Could not complete the request (${response.status}).`);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}

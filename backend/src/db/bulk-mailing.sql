@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.bulk_runs (
   started_at timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz
 );
+ALTER TABLE tottyn_mail.bulk_runs ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 
 CREATE UNIQUE INDEX IF NOT EXISTS bulk_mail_one_active_run
   ON tottyn_mail.bulk_runs ((true)) WHERE status IN ('running','paused');
@@ -37,6 +38,11 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.bulk_recipients (
   lease uuid
 );
 ALTER TABLE tottyn_mail.bulk_recipients ADD COLUMN IF NOT EXISTS ledger_send_id bigint REFERENCES tottyn_mail.sends(id) ON DELETE SET NULL;
+ALTER TABLE tottyn_mail.bulk_recipients ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE tottyn_mail.bulk_recipients ADD COLUMN IF NOT EXISTS smtp_accepted_at timestamptz;
+ALTER TABLE tottyn_mail.bulk_recipients ADD COLUMN IF NOT EXISTS last_attempt_at timestamptz;
+ALTER TABLE tottyn_mail.bulk_recipients ADD COLUMN IF NOT EXISTS last_retry_delay_seconds integer;
+
 
 CREATE UNIQUE INDEX IF NOT EXISTS bulk_mail_recipient_unique
   ON tottyn_mail.bulk_recipients(run_id, lead_serial_number, lower(recipient));

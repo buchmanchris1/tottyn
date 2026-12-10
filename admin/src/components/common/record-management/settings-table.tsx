@@ -1,6 +1,7 @@
 import ComponentCard from "@/components/common/component-card";
 import TablePagination from "@/components/common/table-pagination";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -38,6 +39,9 @@ interface SettingsTableProps {
   section: SettingsSection;
   onEdit: (record?: SettingsRecord) => void;
   onDelete: (record: SettingsRecord) => void;
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
 }
 
 export default function SettingsTable({
@@ -47,6 +51,9 @@ export default function SettingsTable({
   section,
   onEdit,
   onDelete,
+  loading = false,
+  error,
+  onRetry,
 }: SettingsTableProps) {
   const table = useTable({
     features,
@@ -120,7 +127,24 @@ export default function SettingsTable({
               </TableRow>
             </TableHeader>
             <TableBody className="divide-y divide-gray-100 text-sm text-gray-700 dark:divide-gray-800 dark:text-gray-300">
-              {pageRows.map(({ original: row }) => (
+              {loading && Array.from({ length: pageSize }, (_, index) => (
+                <TableRow key={`loading-${index}`} className="h-15" aria-hidden="true">
+                  {Array.from({ length: displayColumns.length + 1 }, (_, cell) => (
+                    <TableCell key={cell} className="px-4 py-2 sm:px-6"><Skeleton className="h-4 w-2/3" /></TableCell>
+                  ))}
+                </TableRow>
+              ))}
+              {!loading && error && (
+                <TableRow>
+                  <TableCell colSpan={displayColumns.length + 1} className="h-15 px-4 text-center sm:px-6">
+                    <div className="flex flex-col items-center justify-center gap-2 py-4">
+                      <span role="alert" className="text-red-600 dark:text-red-400">{error}</span>
+                      {onRetry && <Button type="button" variant="outline" onClick={onRetry}>Retry</Button>}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )}
+              {!loading && !error && pageRows.map(({ original: row }) => (
                 <TableRow
                   key={row.id}
                   className="h-15 transition-colors hover:bg-gray-50 dark:hover:bg-white/3"
@@ -153,7 +177,7 @@ export default function SettingsTable({
                   </TableCell>
                 </TableRow>
               ))}
-              {!rows.length && (
+              {!loading && !error && !rows.length && (
                 <TableRow>
                   <TableCell
                     colSpan={displayColumns.length + 1}
@@ -163,7 +187,7 @@ export default function SettingsTable({
                   </TableCell>
                 </TableRow>
               )}
-              {Array.from(
+              {!loading && !error && Array.from(
                 { length: pageSize - Math.max(1, pageRows.length) },
                 (_, index) => (
                   <TableRow key={index} aria-hidden="true" className="h-15">

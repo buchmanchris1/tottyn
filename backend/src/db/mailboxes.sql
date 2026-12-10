@@ -63,6 +63,19 @@ CREATE TABLE IF NOT EXISTS tottyn_mail.sends (
 ALTER TABLE tottyn_mail.sends ALTER COLUMN status SET DEFAULT 'sending';
 CREATE INDEX IF NOT EXISTS mailbox_sends_active_account ON tottyn_mail.sends(account_id,id) WHERE status='sending';
 ALTER TABLE tottyn_mail.tests ADD COLUMN IF NOT EXISTS ledger_send_id bigint REFERENCES tottyn_mail.sends(id) ON DELETE SET NULL;
+ALTER TABLE tottyn_mail.tests ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS bulk_run_id uuid;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS bulk_recipient_id bigint;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS campaign_index integer;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS queue_entered_at timestamptz;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS smtp_accepted_at timestamptz;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS finalized_at timestamptz;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS heartbeat_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS smtp_started_at timestamptz;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS outcome text;
+ALTER TABLE tottyn_mail.sends ADD COLUMN IF NOT EXISTS retry_count integer NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS mailbox_sends_bulk_run ON tottyn_mail.sends(bulk_run_id,id) WHERE bulk_run_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS mailbox_sends_account_day ON tottyn_mail.sends(account_id, created_at)
   WHERE status IN ('queued','sending','sent','unknown');
 COMMIT;
