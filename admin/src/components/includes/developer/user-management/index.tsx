@@ -4,7 +4,6 @@ import ConfirmationDialog from "@/components/common/confirmation-dialog";
 import RecordDialog from "@/components/common/record-management/record-dialog";
 import SettingsTable from "@/components/common/record-management/settings-table";
 import type { SettingsRecord } from "@/components/common/record-management/types";
-import { Badge } from "@/components/ui/badge";
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -82,15 +81,6 @@ export default function UsersCard() {
         loading={loading}
         error={loadError}
         onRetry={reload}
-        extraColumns={[
-          {
-            label: "Password",
-            before: "role",
-            render: (user) => user.passwordConfigured
-              ? <Badge color="success" size="sm">Set</Badge>
-              : <span className="text-gray-500">Not set</span>,
-          },
-        ]}
         section={section}
         onEdit={(record) => setEditor({ record })}
         onDelete={setConfirmation}

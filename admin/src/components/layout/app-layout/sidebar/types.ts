@@ -1,4 +1,5 @@
 import type { sidebarLabels } from "@/utils/ui-labels";
+import type { AppRole } from "@/utils/auth-server";
 import React from "react";
 
 export interface SubItem {
@@ -16,4 +17,5 @@ export interface NavItem {
   new?: boolean;
   target?: string;
   subItems?: SubItem[];
+  roles?: readonly AppRole[];
 }

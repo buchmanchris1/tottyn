@@ -5,7 +5,7 @@ import SecuritySection from "@/components/includes/profile/security";
 function ProfilePage() {
   return (
     <div>
-      <PageBreadcrumb pageTitle="Profile" />
+      <PageBreadcrumb pageTitle="Settings" />
       <div className="space-y-6">
         <PersonalInformationSection />
         <SecuritySection />

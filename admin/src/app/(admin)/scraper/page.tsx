@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 
-import ScraperPage from "@/views/scraper-page";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
-  title: "Scraper | TOTTYN",
+  title: "Scrapper | TOTTYN",
 };
 
-export default function Scraper() {
-  return <ScraperPage />;
-}
+export default function Scraper() { redirect("/scrapper"); }

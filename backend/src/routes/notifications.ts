@@ -7,7 +7,7 @@ notificationsRouter.use(async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   const active = await session(req);
   if (!active) return res.sendStatus(401);
-  if (active.role !== "Admin") return res.sendStatus(403);
+  if (active.role !== "Admin" && active.role !== "Tester") return res.sendStatus(403);
   res.locals.userId = active.id;
   next();
 });

@@ -6,7 +6,7 @@ export type Mailbox = {
 };
 
 export type MailboxSettings = { dailyLimit: number; cooldownMin: number; cooldownMax: number; cooldownSeconds?: number };
-export type MailboxData = { accounts: Mailbox[]; settings: MailboxSettings; sentToday?: number; cooldownRemaining?: number };
+export type MailboxData = { accounts: Mailbox[]; accountCount?: number; settings: MailboxSettings; sentToday?: number; cooldownRemaining?: number };
 
 export class MailboxError extends Error {
   constructor(message: string, readonly fields: string[] = []) { super(message); }

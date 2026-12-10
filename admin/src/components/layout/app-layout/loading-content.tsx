@@ -7,9 +7,9 @@ import LeadsSkeleton from "@/components/includes/leads/pool/leads-skeleton";
 import ScraperSkeleton from "@/components/includes/scraper/scraper-skeleton";
 
 const pages = {
-  "/profile": { title: "Profile", Skeleton: ProfileSkeleton },
+  "/settings": { title: "Settings", Skeleton: ProfileSkeleton },
   "/leads": { title: "Leads", Skeleton: LeadsSkeleton },
-  "/scraper": { title: "Scraper", Skeleton: ScraperSkeleton },
+  "/scrapper": { title: "Scrapper", Skeleton: ScraperSkeleton },
 } as const;
 
 export default function LoadingContent() {

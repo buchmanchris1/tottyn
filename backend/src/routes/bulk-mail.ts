@@ -16,7 +16,7 @@ bulkMailRouter.use(async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   const active = await session(req);
   if (!active) return fail(res, 401, "Please log in.");
-  if (active.role !== "Admin") return fail(res, 403, "Only administrators can manage bulk mail.");
+  if (active.role !== "Admin" && active.role !== "Tester") return fail(res, 403, "Administrator or tester access is required.");
   next();
 });
 

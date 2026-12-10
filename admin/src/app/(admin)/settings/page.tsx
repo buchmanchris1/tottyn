@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 
-import SettingsPage from "@/views/settings-page";
+import ProfilePage from "@/views/profile-page";
+import { requirePageRole } from "@/utils/auth-server";
 
 export const metadata: Metadata = {
   title: "Settings | TOTTYN",
 };
 
-export default function Settings() {
-  return <SettingsPage />;
+export default async function Settings() {
+  await requirePageRole(["Admin", "Developer", "Tester"]);
+  return <ProfilePage />;
 }

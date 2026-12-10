@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 
-import ProfilePage from "@/views/profile-page";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
   title: "Profile | TOTTYN",
 };
 
 export default function Profile() {
-  return <ProfilePage />;
+  redirect("/settings");
 }

@@ -17,7 +17,6 @@ import {
   IoChevronDown as ChevronDownIcon,
   IoSettings as GearIcon,
   IoLogOut as LogOutIcon,
-  IoPersonCircle as UserCircleIcon,
 } from "react-icons/io5";
 import toast from "react-hot-toast";
 import { authRequest, finishSignOut } from "@/utils/auth-client";
@@ -83,11 +82,6 @@ function UserMenu({ profile }: { profile?: PersonalInfo }) {
         </div>}
 
         <DropdownMenuSeparator />
-
-        <DropdownMenuItem disabled={!profile} render={profile ? <Link href="/profile" /> : undefined}>
-          <UserCircleIcon className="size-6" />
-          {"Edit profile"}
-        </DropdownMenuItem>
 
         <DropdownMenuItem disabled={!profile} render={profile ? <Link href="/settings" /> : undefined}>
           <GearIcon className="size-6" />

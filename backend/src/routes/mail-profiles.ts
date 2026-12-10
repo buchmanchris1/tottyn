@@ -37,7 +37,8 @@ mailProfilesRouter.use(async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   const active = await session(req);
   if (!active) return fail(res, 401, "Please log in.");
-  if (active.role !== "Admin") return fail(res, 403, "Only administrators can manage mail profiles.");
+  if (active.role !== "Admin" && active.role !== "Tester") return fail(res, 403, "Administrator or tester access is required.");
+  res.locals.role = active.role;
   next();
 });
 
@@ -56,6 +57,7 @@ mailProfilesRouter.get("/", async (_req, res) => {
 });
 
 mailProfilesRouter.put("/:category", async (req, res) => {
+  if (res.locals.role !== "Admin") return fail(res, 403, "Only administrators can manage mail profiles.");
   const category = req.params.category;
   if (!categories.includes(category)) return fail(res, 404, "This category is read-only or unavailable.");
   const input = req.body;
@@ -114,6 +116,7 @@ mailProfilesRouter.put("/:category", async (req, res) => {
 });
 
 mailProfilesRouter.delete("/:category", async (req, res) => {
+  if (res.locals.role !== "Admin") return fail(res, 403, "Only administrators can manage mail profiles.");
   const category = req.params.category;
   if (!categories.includes(category)) return fail(res, 404, "This category is read-only or unavailable.");
   const ids = req.body?.ids;

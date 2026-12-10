@@ -44,7 +44,7 @@ usersRouter.use(async (req, res, next) => {
   try {
   const active = await session(req);
   if (!active) return fail(res, 401, "Please log in.");
-  if (active.role !== "Admin") return fail(res, 403, "Administrator access is required.");
+  if (active.role !== "Developer") return fail(res, 403, "Super administrator access is required.");
   res.locals.activeUser = active;
   next();
   } catch (error) { next(error); }

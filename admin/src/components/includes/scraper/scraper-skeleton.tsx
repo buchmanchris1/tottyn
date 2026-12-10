@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ScraperSkeleton() {
   return (
-    <div className="space-y-6" role="status" aria-label="Loading scraper">
+    <div className="space-y-6" role="status" aria-label="Loading Scrapper">
       <ComponentCard title="Upload Files" variant="seamless">
         <div className="space-y-4">
           <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-900">

@@ -26,10 +26,17 @@ mailboxesRouter.use(async (req, res, next) => {
   res.set("Cache-Control", "no-store");
   const active = await session(req);
   if (!active) return fail(res, 401, "Please log in.");
-  if (active.role !== "Admin")
-    return fail(res, 403, "Only administrators can manage mailboxes.");
+  if (!["Admin", "Developer", "Tester"].includes(active.role))
+    return fail(res, 403, "Access is not permitted.");
+  res.locals.role = active.role;
   next();
 });
+
+function requireRole(res: Response, roles: readonly string[]) {
+  if (roles.includes(res.locals.role as string)) return true;
+  fail(res, 403, "You do not have permission to perform this mailbox action.");
+  return false;
+}
 
 mailboxesRouter.get("/", async (_req, res) => {
   const [accounts, settings, usage] = await Promise.all([
@@ -53,7 +60,8 @@ mailboxesRouter.get("/", async (_req, res) => {
     nextSendAtMs <= Date.now() + 90000 && setting.cooldownSeconds >= 30 && setting.cooldownSeconds <= 90;
   const cooldownRemaining = activeCooldown ? Math.ceil((nextSendAtMs - Date.now()) / 1000) : 0;
   return res.json({
-    accounts: accounts.rows,
+    accounts: res.locals.role === "Developer" ? accounts.rows : [],
+    accountCount: accounts.rows.length,
     settings: {
       dailyLimit: setting.dailyLimit,
       cooldownMin: setting.cooldownMin,
@@ -66,6 +74,7 @@ mailboxesRouter.get("/", async (_req, res) => {
 });
 
 mailboxesRouter.post("/send", async (req, res) => {
+  if (!requireRole(res, ["Admin", "Tester"])) return;
   if (!mailboxKey()) return fail(res, 503, "Mailbox encryption is unavailable. Check the backend SMTP encryption configuration.");
   const input = req.body ?? {};
   const recipient = cleanText(input.recipient, 254).toLowerCase();
@@ -199,6 +208,7 @@ mailboxesRouter.post("/send", async (req, res) => {
 });
 
 mailboxesRouter.patch("/settings", async (req, res) => {
+  if (!requireRole(res, ["Developer"])) return;
   const { dailyLimit, cooldownMin, cooldownMax } = req.body ?? {};
   if (
     !Number.isInteger(dailyLimit) ||
@@ -224,6 +234,7 @@ mailboxesRouter.patch("/settings", async (req, res) => {
 });
 
 mailboxesRouter.put("/account", async (req, res) => {
+  if (!requireRole(res, ["Developer"])) return;
   const input = req.body ?? {};
   const { id, password } = input;
   const preset =
@@ -302,6 +313,7 @@ mailboxesRouter.put("/account", async (req, res) => {
 });
 
 mailboxesRouter.delete("/account/:id", async (req, res) => {
+  if (!requireRole(res, ["Developer"])) return;
   if (!uuid.test(req.params.id)) return fail(res, 400, "Invalid mailbox.");
   const { rowCount } = await postgres.query(
     `DELETE FROM tottyn_mail.accounts a WHERE id=$1 AND NOT EXISTS (
@@ -316,6 +328,7 @@ mailboxesRouter.delete("/account/:id", async (req, res) => {
 });
 
 mailboxesRouter.post("/account/:id/test", async (req, res) => {
+  if (!requireRole(res, ["Developer"])) return;
   if (!mailboxKey())
     return fail(
       res,

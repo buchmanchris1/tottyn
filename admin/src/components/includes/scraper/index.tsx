@@ -77,11 +77,11 @@ export default function ScraperWorkspace() {
     }
   }
 
-  if (unavailable) return <PageUnavailable page="Scraper" onRetry={reconnect} />;
+  if (unavailable) return <PageUnavailable page="Scrapper" onRetry={reconnect} />;
 
   return (
     <div>
-      <PageBreadcrumb pageTitle="Scraper" />
+      <PageBreadcrumb pageTitle="Scrapper" />
       {!data ? <ScraperSkeleton /> : (
     <div className="space-y-6">
       <UploadCard

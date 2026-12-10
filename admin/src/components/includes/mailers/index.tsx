@@ -22,7 +22,7 @@ export default function MailerStats() {
     void mailboxRequest<MailboxData>("", "GET", undefined, controller.signal).then((snapshot) => {
       if (controller.signal.aborted) return;
       const { accounts, settings } = snapshot;
-      setLimit(accounts.length * settings.dailyLimit);
+      setLimit((snapshot.accountCount ?? accounts.length) * settings.dailyLimit);
       setSent(snapshot.sentToday ?? 0);
       setCooldownRemaining(snapshot.cooldownRemaining ?? 0);
       setCooldownDuration(snapshot.cooldownRemaining ? settings.cooldownSeconds ?? snapshot.cooldownRemaining : 0);
