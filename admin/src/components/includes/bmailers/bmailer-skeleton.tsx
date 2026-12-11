@@ -36,12 +36,16 @@ export default function BmailerSkeleton() {
       <ComponentCard
         title="Send Bulk Email"
         variant="metric"
-        action={<div className="flex gap-2"><div className={`h-11 w-22 rounded-lg ${bar}`} /><div className={`h-11 w-40 rounded-lg ${bar}`} /></div>}
+        action={<div className="flex gap-2"><div className={`h-10 w-36 rounded-lg ${bar}`} /><div className={`h-10 w-22 rounded-lg ${bar}`} /></div>}
       >
         <div className="grid items-center gap-8 xl:grid-cols-2">
           <div className={`h-64 w-full rounded-xl ${bar}`} />
-          <div className="flex justify-center">
-            <div className={`size-60 rounded-full ${bar}`} />
+          <div className="relative mx-auto aspect-square w-full max-w-60">
+            <div className="size-full rounded-full border-32 border-gray-100 dark:border-gray-800" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
+              <div className={`h-8 w-16 ${bar}`} />
+              <div className={`h-4 w-16 ${bar}`} />
+            </div>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

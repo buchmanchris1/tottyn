@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { scraperNotificationsChanged, scraperRequest } from "@/utils/scraper-client";
 
 export default function ResetScraperButton({ allowed, scope, onReset }: {
@@ -12,11 +11,11 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
   scope: "leads" | "scraper";
   onReset: () => void;
 }) {
-  const [preparing, setPreparing] = useState(false);
+  const [open, setOpen] = useState(false);
+  const preparation = useRef(0);
   const [flushing, setFlushing] = useState(false);
   const [confirmation, setConfirmation] = useState<{ ticket: string; deadline: number }>();
   const [seconds, setSeconds] = useState(0);
-  const loading = preparing || flushing;
 
   useEffect(() => {
     if (!confirmation) return;
@@ -29,15 +28,17 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
   }, [confirmation]);
 
   async function prepare() {
-    setPreparing(true);
+    const request = ++preparation.current;
+    setOpen(true);
     try {
       const { ticket, waitMs } = await scraperRequest<{ ticket: string; waitMs: number }>("flush", "POST", { scope });
+      if (request !== preparation.current) return;
       setSeconds(Math.ceil(waitMs / 1000));
       setConfirmation({ ticket, deadline: Date.now() + waitMs });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not open the reset confirmation.");
-    } finally {
-      setPreparing(false);
+      if (request !== preparation.current) return;
+      setOpen(false);
+      toast.error(error instanceof Error ? error.message : "Could not prepare the reset.");
     }
   }
 
@@ -53,26 +54,31 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
       toast.error(error instanceof Error ? error.message : "Could not reset the batch.");
     } finally {
       setFlushing(false);
+      setOpen(false);
       setConfirmation(undefined);
     }
   }
 
   return (
     <>
-      <Button type="button" variant={scope === "leads" ? "destructive" : "outline"} disabled={!allowed || loading} className="relative w-22 shrink-0"
-        aria-label="Reset" aria-busy={loading} onClick={() => void prepare()}>
-        <span className={loading ? "invisible" : undefined}>Reset</span>
-        {loading && <Spinner className="absolute" aria-hidden="true" />}
+      <Button type="button" variant={scope === "leads" ? "destructive" : "outline"} disabled={!allowed} className="w-22 shrink-0" onClick={() => void prepare()}>
+        Reset
       </Button>
-      {confirmation && <ConfirmationDialog
+      {open && <ConfirmationDialog
         open
-        onOpenChange={(open) => { if (!open) setConfirmation(undefined); }}
+        onOpenChange={(nextOpen) => {
+        if (nextOpen) return;
+        preparation.current++;
+        setConfirmation(undefined);
+        setOpen(false);
+      }}
         title={scope === "leads" ? "Reset lead pool?" : "Reset scraper?"}
         description={scope === "leads"
           ? "Permanently clear all leads, scraper data, and bulk mail history."
           : "Clear scraper data and notifications without deleting saved leads."}
         confirmLabel={seconds ? `Reset (${seconds}s)` : "Reset"}
         confirmVariant="destructive"
+        preparing={!confirmation}
         confirmDisabled={!allowed || seconds > 0}
         pending={flushing}
         onConfirm={() => void flush()}

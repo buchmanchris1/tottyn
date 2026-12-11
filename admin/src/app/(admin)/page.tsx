@@ -5,8 +5,7 @@ import { requirePageRole } from "@/utils/auth-server";
 
 export const metadata: Metadata = {
   title: "TOTTYN",
-  description:
-    "TOTTYN is the campaign tool. It's the only tool you need while running camapaign.",
+  description: "Lead acquisition and outreach dashboard.",
 };
 
 export default async function Dashboard() {

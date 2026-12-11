@@ -19,8 +19,11 @@ export default function Loading() {
             </div>
           ))}
         </div>
-        <ComponentCard title="API Control" variant="seamless">
+        <ComponentCard title="API Control" variant="seamless" action={<Skeleton className="h-10 w-20" />}>
           <div className="-mx-5 sm:-mx-6">
+          <div className="flex justify-between gap-4 px-5 pb-3 text-sm font-medium sm:px-6">
+            <span>API</span><span>Access</span>
+          </div>
           {Array.from({ length: 9 }, (_, index) => (
             <div key={index} className="flex justify-between gap-4 border-t border-gray-200 px-5 py-3 sm:px-6 dark:border-gray-800">
               <Skeleton className="h-6 w-32 max-w-full" />

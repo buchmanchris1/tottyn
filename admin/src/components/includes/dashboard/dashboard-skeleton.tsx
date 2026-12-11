@@ -34,7 +34,7 @@ function DailyOutreachSkeleton() {
   );
 }
 
-function InboxPlacementSkeleton() {
+function BulkMailingResultsSkeleton() {
   return (
     <div className="flex h-full flex-col justify-between rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
       <div className="flex flex-1 flex-col justify-between px-5 pt-5 pb-5 sm:px-6 sm:pt-6 sm:pb-8">
@@ -55,7 +55,6 @@ function InboxPlacementSkeleton() {
           <div key={index} className="flex flex-col items-center gap-2 px-1 sm:px-3">
             <Skeleton className="h-4 w-14" />
             <Skeleton className="h-6 w-12" />
-            <Skeleton className="h-3 w-16" />
           </div>
         ))}
       </div>
@@ -70,7 +69,7 @@ function PerformanceTrendsSkeleton() {
         <Skeleton className="h-6 w-40" />
         <Skeleton className="h-10 w-64 max-w-full rounded-lg" />
       </div>
-      <div className="mt-6 flex h-64 flex-col justify-between">
+      <div className="mt-6 flex h-77.5 flex-col justify-between">
         <div className="flex flex-1 flex-col justify-between">
           {Array.from({ length: 4 }, (_, index) => (
             <div key={index} className="flex items-center gap-4 border-b border-gray-100 dark:border-gray-800">
@@ -104,7 +103,7 @@ export default function DashboardSkeleton() {
         <DailyOutreachSkeleton />
       </div>
       <div className="col-span-12 xl:col-span-5">
-        <InboxPlacementSkeleton />
+        <BulkMailingResultsSkeleton />
       </div>
       <div className="col-span-12">
         <PerformanceTrendsSkeleton />

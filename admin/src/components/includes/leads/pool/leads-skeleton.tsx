@@ -6,8 +6,9 @@ export default function LeadsSkeleton() {
     <div role="status" aria-label="Loading leads">
       <ComponentCard title="Leads Pool" variant="seamless" action={
         <div className="flex flex-wrap items-center gap-3">
+          <Skeleton className="h-10 w-22" />
           <Skeleton className="h-10 w-40" />
-          <Skeleton className="h-10 w-40" />
+          <Skeleton className="h-10 w-22" />
         </div>
       }>
         <div aria-hidden="true" className="-mx-5 -mb-5 overflow-hidden rounded-b-2xl border-t border-gray-100 sm:-mx-6 sm:-mb-6 dark:border-gray-800">

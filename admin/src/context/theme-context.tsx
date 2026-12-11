@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 
 type ThemeMode = "light" | "dark" | "auto";
 type ResolvedTheme = "light" | "dark";
@@ -15,72 +15,55 @@ type ThemeContextType = {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+const systemThemeQuery = "(prefers-color-scheme: dark)";
+
+function readThemeMode(): ThemeMode {
+  try {
+    const mode = localStorage.getItem("theme-mode") || localStorage.getItem("theme");
+    return mode === "dark" || mode === "auto" ? mode : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function readSystemTheme() {
+  return window.matchMedia(systemThemeQuery).matches;
+}
+
+function subscribeToSystemTheme(onChange: () => void) {
+  const media = window.matchMedia(systemThemeQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [themeMode, setThemeModeState] = useState<ThemeMode>("light");
-  const [theme, setTheme] = useState<ResolvedTheme>("light");
-  const [isInitialized, setIsInitialized] = useState(false);
-
-  useEffect(() => {
-    // This code will only run on the client side
-    const savedMode = localStorage.getItem("theme-mode") as ThemeMode | null;
-    const legacySavedTheme = localStorage.getItem(
-      "theme",
-    ) as ResolvedTheme | null;
-    const initialMode = savedMode || (legacySavedTheme as ThemeMode) || "light";
-
-    setThemeModeState(initialMode);
-    setIsInitialized(true);
-  }, []);
+  const [selectedMode, setThemeMode] = useState<ThemeMode>();
+  const savedMode = useSyncExternalStore(subscribeToStorage, readThemeMode, () => null);
+  const systemDark = useSyncExternalStore(subscribeToSystemTheme, readSystemTheme, () => false);
+  const themeMode = selectedMode ?? savedMode ?? "light";
+  const theme = themeMode === "auto" ? (systemDark ? "dark" : "light") : themeMode;
+  const isInitialized = savedMode !== null;
 
   useEffect(() => {
     if (!isInitialized) return;
-
-    localStorage.setItem("theme-mode", themeMode);
-
-    if (themeMode === "auto") {
-      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-
-      const handleChange = () => {
-        const resolved = mediaQuery.matches ? "dark" : "light";
-        setTheme(resolved);
-      };
-
-      handleChange();
-
-      mediaQuery.addEventListener("change", handleChange);
-      return () => {
-        mediaQuery.removeEventListener("change", handleChange);
-      };
-    } else {
-      setTheme(themeMode as ResolvedTheme);
-    }
-  }, [themeMode, isInitialized]);
-
-  useEffect(() => {
-    if (isInitialized) {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.setAttribute("data-color-scheme", theme);
+    try {
+      localStorage.setItem("theme-mode", themeMode);
       localStorage.setItem("theme", theme);
-      if (theme === "dark") {
-        document.documentElement.classList.add("dark");
-        document.documentElement.setAttribute("data-color-scheme", "dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-        document.documentElement.setAttribute("data-color-scheme", "light");
-      }
+    } catch {
+      // Theme selection still works when the browser blocks storage.
     }
-  }, [theme, isInitialized]);
+  }, [theme, themeMode, isInitialized]);
 
-  const setThemeMode = (mode: ThemeMode) => {
-    setThemeModeState(mode);
-  };
-
-  const toggleTheme = () => {
-    setThemeModeState((prevMode) => {
-      const currentResolved = theme;
-      return currentResolved === "light" ? "dark" : "light";
-    });
-  };
+  const toggleTheme = () => setThemeMode(theme === "light" ? "dark" : "light");
 
   return (
     <ThemeContext.Provider

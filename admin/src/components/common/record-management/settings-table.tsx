@@ -1,3 +1,5 @@
+"use client";
+
 import ComponentCard from "@/components/common/component-card";
 import TablePagination from "@/components/common/table-pagination";
 import { LuPencil as PencilIcon, LuTrash2 as TrashIcon } from "react-icons/lu";
@@ -36,8 +38,8 @@ interface SettingsTableProps {
   }[];
   renderExtraAction?: (record: SettingsRecord) => ReactNode;
   section: SettingsSection;
-  onEdit: (record?: SettingsRecord) => void;
-  onDelete: (record: SettingsRecord) => void;
+  onEdit?: (record?: SettingsRecord) => void;
+  onDelete?: (record: SettingsRecord) => void;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
@@ -90,11 +92,11 @@ export default function SettingsTable({
     <ComponentCard
       variant="seamless"
       title={section.title}
-      action={
+      action={onEdit ? (
         <Button variant="outline" onClick={() => onEdit()}>
           {addButtonLabel ?? <><PlusIcon className="size-5" /><span>Add {section.item}</span></>}
         </Button>
-      }
+      ) : loading ? <Skeleton className="h-10 w-24" /> : undefined}
     >
       <div className="-mx-5 -mb-5 overflow-hidden rounded-b-2xl border-t border-gray-100 sm:-mx-6 sm:-mb-6 dark:border-gray-800">
         <div
@@ -156,22 +158,22 @@ export default function SettingsTable({
                   <TableCell className="px-4 py-2 sm:px-6">
                     <div className="flex justify-end gap-2">
                       {renderExtraAction?.(row)}
-                      <Button
+                      {onEdit && <Button
                         variant="iconOnly"
                         size="icon-xs"
                         aria-label={`Edit ${row.name}`}
                         onClick={() => onEdit(row)}
                       >
                         <PencilIcon className="size-5 text-amber-500 dark:text-amber-400" />
-                      </Button>
-                      <Button
+                      </Button>}
+                      {onDelete && <Button
                         variant="iconOnly"
                         size="icon-xs"
                         aria-label={`Delete ${row.name}`}
                         onClick={() => onDelete(row)}
                       >
                         <TrashIcon className="size-5 text-red-600 dark:text-red-400" />
-                      </Button>
+                      </Button>}
                     </div>
                   </TableCell>
                 </TableRow>

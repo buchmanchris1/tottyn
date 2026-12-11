@@ -23,6 +23,7 @@ interface ConfirmationDialogProps {
   onConfirm: () => void;
   pending?: boolean;
   confirmDisabled?: boolean;
+  preparing?: boolean;
 }
 
 export default function ConfirmationDialog({
@@ -35,6 +36,7 @@ export default function ConfirmationDialog({
   onConfirm,
   pending = false,
   confirmDisabled = false,
+  preparing = false,
 }: ConfirmationDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!pending) onOpenChange(next); }}>
@@ -56,10 +58,10 @@ export default function ConfirmationDialog({
         </div>
         <DialogFooter variant="form" className="*:w-full sm:*:w-40">
           <DialogClose render={<Button variant="outline" disabled={pending}>Cancel</Button>} />
-          <Button variant={confirmVariant} onClick={onConfirm} disabled={pending || confirmDisabled}
-            aria-busy={pending} aria-label={pending ? confirmLabel : undefined} className="relative">
-            <span className={pending ? "invisible" : undefined}>{confirmLabel}</span>
-            {pending && <Spinner className="absolute" aria-hidden="true" />}
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={pending || preparing || confirmDisabled}
+            aria-busy={pending || preparing} aria-label={pending || preparing ? confirmLabel : undefined} className="relative">
+            <span className={pending || preparing ? "invisible" : undefined}>{confirmLabel}</span>
+            {(pending || preparing) && <Spinner className="absolute" aria-hidden="true" />}
           </Button>
         </DialogFooter>
       </DialogContent>
