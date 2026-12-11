@@ -100,9 +100,9 @@ export default function UsersCard() {
           onOpenChange={(open) => {
             if (!open && !deleting) setConfirmation(undefined);
           }}
-          title={`Delete “${confirmation.name}”?`}
-          description="This permanently removes the user account and revokes its active sessions."
-          confirmLabel="Delete User"
+          title={`Delete "${confirmation.name}"?`}
+          description="Permanently delete this user and revoke all active sessions."
+          confirmLabel="Delete"
           onConfirm={deleteUser}
         />
       )}

@@ -144,9 +144,11 @@ export default function SystemOperationsPage() {
         </div>
       </div>
       <ConfirmationDialog open={Boolean(action)} onOpenChange={(open) => { if (!open) setAction(undefined); }}
-        title={action === "cleanup" ? "Clean Database?" : enabling ? "Enable API access?" : "Pause API access?"}
-        description={action === "cleanup" ? "This permanently removes expired login sessions and dashboard analytics."
-          : action ? `This updates access to ${apiPath(action.service)}. ${enabling ? "Requests can resume immediately." : "New requests will receive a maintenance response."}` : ""}
+        title={action === "cleanup" ? "Clean database?" : enabling ? "Enable API access?" : "Pause API access?"}
+        description={action === "cleanup" ? "Permanently clear expired sessions and dashboard analytics."
+          : action ? (enabling
+            ? `Resume incoming requests to ${apiPath(action.service)}.`
+            : `Return a server down response to new requests on ${apiPath(action.service)}.`) : ""}
         confirmLabel={action === "cleanup" ? (cleanupSeconds ? `Clean Database (${cleanupSeconds}s)` : "Clean Database") : enabling ? "Enable" : "Pause"}
         confirmDisabled={action === "cleanup" && cleanupSeconds > 0}
         confirmVariant={enabling ? "default" : "destructive"} pending={pending} onConfirm={confirm} />

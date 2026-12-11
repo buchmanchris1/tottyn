@@ -115,8 +115,8 @@ export default function SmtpAccounts() {
       {editor && <AccountDialog account={editor.account} onClose={() => setEditor(undefined)}
         onSaved={() => { setEditor(undefined); reload(); }} />}
       {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !busy) setPendingDelete(undefined); }}
-        title={`Delete "${pendingDelete.name}"?`} description="This removes the saved SMTP account and its test history."
-        pending={Boolean(busy)} confirmLabel="Delete Account"
+        title={`Delete "${pendingDelete.name}"?`} description="Remove this SMTP account permanently."
+        pending={Boolean(busy)} confirmLabel="Delete"
         onConfirm={() => void mutate("/account/" + pendingDelete.id, "DELETE", "SMTP account deleted.")} />}
     </>
   );

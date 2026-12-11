@@ -45,7 +45,7 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
   const [category, setCategory] = useState<(typeof managementTabs)[number]>(managementTabs[0]);
   const activeTab = category.id;
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [confirmation, setConfirmation] = useState<{ title: string; ids: string[] } | null>(null);
+  const [confirmation, setConfirmation] = useState<{ title: string; description: string; ids: string[] } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [editingId, setEditingId] = useState<string>();
   const [deleting, setDeleting] = useState(false);
@@ -138,7 +138,11 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
                   disabled={!selected.size}
                   onClick={() =>
                     setConfirmation(
-                      { title: `Delete ${selected.size} selected ${selected.size === 1 ? "entry" : "entries"}?`, ids: [...selected] },
+                      {
+                        title: `Delete ${selected.size} ${selected.size === 1 ? "entry" : "entries"}?`,
+                        description: "Permanently remove the selected entries from shared mail settings.",
+                        ids: [...selected],
+                      },
                     )
                   }
                 >
@@ -163,7 +167,11 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
           tab={tab}
           selected={selected}
           onSelectionChange={setSelected}
-          onDelete={(row) => setConfirmation({ title: `Delete "${row.name}"?`, ids: [row.id] })}
+          onDelete={(row) => setConfirmation({
+            title: `Delete "${row.name}"?`,
+            description: "Permanently remove this entry from shared mail settings.",
+            ids: [row.id],
+          })}
           onEdit={canEdit ? openEditor : undefined}
         />
       </div>
@@ -202,9 +210,9 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
           if (!open && !deleting) setConfirmation(null);
         }}
         title={confirmation?.title ?? ""}
-        description="This removes the selected entries from the shared mail settings."
+        description={confirmation?.description ?? ""}
         pending={deleting}
-        confirmLabel="Confirm Delete"
+        confirmLabel="Delete"
         onConfirm={() => void remove()}
       />
     </ComponentCard>
