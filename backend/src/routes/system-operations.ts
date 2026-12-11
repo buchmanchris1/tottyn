@@ -65,7 +65,14 @@ systemOperationsRouter.patch("/", async (req, res) => {
 });
 
 systemOperationsRouter.delete("/", async (_req, res) => {
-  const result = await postgres.query("DELETE FROM tottyn_auth.sessions WHERE expires_at <= now()");
-  log("info", "expired_sessions_removed", { actorId: res.locals.actorId, count: result.rowCount });
+  const result = await postgres.query(`
+    WITH cleared AS (DELETE FROM tottyn_analytics.daily),
+    marker AS (
+      INSERT INTO tottyn_analytics.reset_marker(singleton, cleared_at) VALUES (true, clock_timestamp())
+      ON CONFLICT (singleton) DO UPDATE SET cleared_at=EXCLUDED.cleared_at
+    )
+    DELETE FROM tottyn_auth.sessions WHERE expires_at <= now()
+  `);
+  log("info", "database_cleanup_completed", { actorId: res.locals.actorId, count: result.rowCount });
   return res.json({ removed: result.rowCount ?? 0 });
 });

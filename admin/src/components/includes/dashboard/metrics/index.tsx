@@ -6,24 +6,31 @@ import {
 } from "react-icons/io5";
 import MetricCard from "./metric-card";
 
-export default function EcommerceMetrics() {
+type Counts = { leads: number; sent: number };
+
+function compare(today: number, yesterday: number) {
+  if (!yesterday) return { comparison: today ? "No prior-day activity" : "vs prior day", change: today ? undefined : "0%" };
+  return {
+    change: `${(Math.abs(today - yesterday) / yesterday * 100).toFixed(2)}%`,
+    direction: today < yesterday ? "down" as const : "up" as const,
+    comparison: "vs prior day",
+  };
+}
+
+export default function EcommerceMetrics({ today, yesterday }: { today: Counts; yesterday: Counts }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6">
       <MetricCard
         icon={<UsersIcon />}
         title={"Lead acquisition"}
-        value="3,782"
-        change="11.01%"
-        direction="down"
-        comparison="vs prior week"
+        value={today.leads.toLocaleString()}
+        {...compare(today.leads, yesterday.leads)}
       />
       <MetricCard
         icon={<BoxIcon />}
         title={"Email Sent"}
-        value="5,359"
-        change="9.05%"
-        direction="up"
-        comparison="vs prior week"
+        value={today.sent.toLocaleString()}
+        {...compare(today.sent, yesterday.sent)}
       />
     </div>
   );

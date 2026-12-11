@@ -5,14 +5,14 @@ import { useTheme } from "@/context/theme-context";
 import { ApexOptions } from "apexcharts";
 import dynamic from "next/dynamic";
 import CardHeader from "./card-header";
-import { weekDays, weeklyOutreachData } from "./data";
+import { weekDays } from "./data";
 
 // Dynamically import the ReactApexChart component
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
 
-export default function MonthlySalesChart() {
+export default function MonthlySalesChart({ sent }: { sent: number[] }) {
   const { theme } = useTheme();
   const options: ApexOptions = {
     colors: ["#465FFF"],
@@ -71,7 +71,6 @@ export default function MonthlySalesChart() {
       show: false,
     },
     yaxis: {
-      max: 420,
       min: 0,
       tickAmount: 4,
       labels: {
@@ -130,7 +129,7 @@ export default function MonthlySalesChart() {
   const series = [
     {
       name: "Mails",
-      data: [...weeklyOutreachData],
+      data: sent,
     },
   ];
 

@@ -69,7 +69,7 @@ export default function SystemOperationsPage() {
     try {
       if (action === "cleanup") {
         const { removed } = await systemRequest<{ removed: number }>("DELETE");
-        toast.success(`Expired sessions removed: ${removed}.`);
+        toast.success(`Dashboard analytics cleared. Expired sessions removed: ${removed}.`);
       } else {
         const saved = await systemRequest<Status["services"][number]>("PATCH", action);
         setStatus((previous) => previous && ({
@@ -145,7 +145,7 @@ export default function SystemOperationsPage() {
       </div>
       <ConfirmationDialog open={Boolean(action)} onOpenChange={(open) => { if (!open) setAction(undefined); }}
         title={action === "cleanup" ? "Clean Database?" : enabling ? "Enable API access?" : "Pause API access?"}
-        description={action === "cleanup" ? "This permanently removes expired login sessions."
+        description={action === "cleanup" ? "This permanently removes expired login sessions and dashboard analytics."
           : action ? `This updates access to ${apiPath(action.service)}. ${enabling ? "Requests can resume immediately." : "New requests will receive a maintenance response."}` : ""}
         confirmLabel={action === "cleanup" ? (cleanupSeconds ? `Clean Database (${cleanupSeconds}s)` : "Clean Database") : enabling ? "Enable" : "Pause"}
         confirmDisabled={action === "cleanup" && cleanupSeconds > 0}

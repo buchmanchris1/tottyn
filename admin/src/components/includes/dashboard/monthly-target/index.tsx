@@ -11,9 +11,9 @@ const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
 
-export default function MonthlyTarget() {
+export default function MonthlyTarget({ accepted }: { accepted: number }) {
   const { theme } = useTheme();
-  const series = [72];
+  const series = [0];
   const options: ApexOptions = {
     colors: ["#9CB9FF"],
     chart: {
@@ -45,8 +45,8 @@ export default function MonthlyTarget() {
             fontWeight: "600",
             offsetY: -35,
             color: theme === "dark" ? "#FFFFFF" : "#1D2939",
-            formatter: function (val: number) {
-              return val + "%";
+            formatter: function () {
+              return "—";
             },
           },
         },
@@ -104,12 +104,12 @@ export default function MonthlyTarget() {
             </span>
           </div>
           <p className="mx-auto mt-4.5 w-full max-w-95 text-center text-sm text-gray-500 sm:text-base dark:text-gray-400">
-            Based on current outreaching batch.
+            SMTP logs do not report inbox or spam placement.
           </p>
         </div>
       </div>
 
-      <MonthlyStats />
+      <MonthlyStats accepted={accepted} />
     </div>
   );
 }

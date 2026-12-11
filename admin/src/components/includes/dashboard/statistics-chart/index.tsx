@@ -15,12 +15,12 @@ const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
 
-export default function StatisticsChart() {
+export default function StatisticsChart({ leads, sent }: { leads: number[]; sent: number[] }) {
   const { theme } = useTheme();
   const [selectedTab, setSelectedTab] = useState<StatisticTab>("overview");
   const series = useMemo(
-    () => getStatisticsSeries(selectedTab),
-    [selectedTab],
+    () => getStatisticsSeries(selectedTab, leads, sent),
+    [selectedTab, leads, sent],
   );
 
   const colors = useMemo(() => {

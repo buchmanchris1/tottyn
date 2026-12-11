@@ -59,7 +59,7 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
 
   return (
     <>
-      <Button type="button" variant="outline" disabled={!allowed || loading} className="relative w-22 shrink-0"
+      <Button type="button" variant={scope === "leads" ? "destructive" : "outline"} disabled={!allowed || loading} className="relative w-22 shrink-0"
         aria-label="Reset" aria-busy={loading} onClick={() => void prepare()}>
         <span className={loading ? "invisible" : undefined}>Reset</span>
         {loading && <Spinner className="absolute" aria-hidden="true" />}

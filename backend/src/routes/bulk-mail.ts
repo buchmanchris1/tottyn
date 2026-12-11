@@ -69,13 +69,17 @@ bulkMailRouter.delete("/reset", async (req, res) => {
   const client = await postgres.connect();
   try {
     await client.query("BEGIN");
-    await client.query("LOCK TABLE tottyn_mail.bulk_runs, tottyn_mail.bulk_recipients IN SHARE ROW EXCLUSIVE MODE");
+    await client.query("LOCK TABLE tottyn_mail.bulk_runs, tottyn_mail.bulk_recipients IN EXCLUSIVE MODE");
     const { rows: [run] } = await client.query<{ id: string; status: string }>(
       "SELECT id,status FROM tottyn_mail.bulk_runs ORDER BY (status IN ('running','paused')) DESC,started_at DESC LIMIT 1 FOR UPDATE",
     );
     if (!run || run.id !== confirmation.runId || !["paused", "completed"].includes(run.status)) {
       await client.query("ROLLBACK");
       return fail(res, 409, "The bulk run changed. Pause it before resetting.");
+    }
+    if ((await client.query("SELECT 1 FROM tottyn_mail.bulk_recipients WHERE status='sending' LIMIT 1")).rowCount) {
+      await client.query("ROLLBACK");
+      return fail(res, 409, "Wait for in-flight sends to finish before resetting.");
     }
     await client.query("DELETE FROM tottyn_mail.bulk_runs");
     await client.query("DELETE FROM tottyn_notifications.items WHERE event_key LIKE 'bmailer:%'");

@@ -14,6 +14,7 @@ import { mobileDevicesRouter } from "./routes/mobile-devices.ts";
 import { env } from "./config/env.ts";
 import { handleError, notFound } from "./middleware/errors.ts";
 import { createRateLimiter } from "./middleware/rate-limit.ts";
+import { dashboardRouter } from "./routes/dashboard.ts";
 import { serviceAvailability, systemOperationsRouter } from "./routes/system-operations.ts";
 
 export function createApp(redis: Redis) {
@@ -31,6 +32,7 @@ export function createApp(redis: Redis) {
   app.use(express.json({ limit: "2mb" }));
 
   app.use("/api/auth", createAuthRouter(redis));
+  app.use("/api/dashboard", dashboardRouter);
   app.use("/api/system-operations", systemOperationsRouter);
   app.use("/api/users", serviceAvailability("users"), usersRouter);
   app.use("/api/scraper", serviceAvailability("scraper"), scraperRouter);

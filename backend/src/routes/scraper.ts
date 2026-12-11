@@ -100,10 +100,12 @@ scraperRouter.post("/leads", async (req, res) => {
 
 const flushDelayMs = 10000;
 type ResetScope = "leads" | "scraper";
-type ResetBatch = { id: string; state: string };
-const canReset = (batch: ResetBatch | undefined, scope: ResetScope) =>
-  scope === "leads" || !batch || batch.state === "complete" ||
-  batch.state === "ready" || batch.state === "stopped";
+type ResetBatch = { id: string; state: string; active: boolean };
+const resetBatchSql = "SELECT id, state, (lease_until > now()) IS TRUE AS active FROM tottyn_scraper.batch";
+const bulkBusySql = `SELECT 1 FROM tottyn_mail.bulk_runs WHERE status='running'
+  UNION ALL SELECT 1 FROM tottyn_mail.bulk_recipients WHERE status='sending' LIMIT 1`;
+const canReset = (batch: ResetBatch | undefined) =>
+  !batch || (!batch.active && ["complete", "ready", "stopped"].includes(batch.state));
 const flushKey = (authorization: string, ticket: string) =>
   `tottyn:flush:${createHash("sha256").update(authorization).digest("hex")}:${ticket}`;
 
@@ -111,9 +113,12 @@ scraperRouter.post("/flush", async (req, res) => {
   const scope = req.body?.scope ?? "leads";
   if (scope !== "leads" && scope !== "scraper") return fail(res, 400, "Invalid reset request.");
   const { rows: [batch] } = await postgres.query<ResetBatch>(
-    "SELECT id, state FROM tottyn_scraper.batch",
+    resetBatchSql,
   );
-  if (!canReset(batch, scope)) return fail(res, 409, "Pause scraping before resetting.");
+  if (!canReset(batch)) return fail(res, 409, "Pause scraping and wait for the current record before resetting.");
+  if (scope === "leads" && (await postgres.query(bulkBusySql)).rowCount) {
+    return fail(res, 409, "Pause bulk sending and wait for in-flight sends before resetting.");
+  }
   const ticket = randomUUID();
   await redis.set(flushKey(req.get("authorization") ?? "", ticket),
     JSON.stringify({ batchId: batch?.id ?? null, scope, availableAt: Date.now() + flushDelayMs }), "EX", 120);
@@ -138,22 +143,23 @@ scraperRouter.delete("/flush", async (req, res) => {
     await client.query("BEGIN");
     await client.query("LOCK TABLE tottyn_scraper.batch, tottyn_scraper.review IN SHARE ROW EXCLUSIVE MODE");
     if (scope === "leads") {
-      await client.query("LOCK TABLE tottyn_mail.bulk_runs, tottyn_mail.bulk_recipients IN SHARE ROW EXCLUSIVE MODE");
+      await client.query("LOCK TABLE tottyn_mail.bulk_runs, tottyn_mail.bulk_recipients IN EXCLUSIVE MODE");
     }
     const { rows: [batch] } = await client.query<ResetBatch>(
-      "SELECT id, state FROM tottyn_scraper.batch",
+      resetBatchSql,
     );
-    if (!canReset(batch, scope) ||
-        (scope === "scraper" && (batch?.id ?? null) !== confirmation.batchId)) {
+    if (!canReset(batch) || (batch?.id ?? null) !== confirmation.batchId) {
       await client.query("ROLLBACK");
       return fail(res, 409, "The scraping batch changed. Reopen the reset confirmation when available.");
+    }
+    if (scope === "leads" && (await client.query(bulkBusySql)).rowCount) {
+      await client.query("ROLLBACK");
+      return fail(res, 409, "Pause bulk sending and wait for in-flight sends before resetting.");
     }
     await client.query("DELETE FROM tottyn_scraper.review");
     await client.query("DELETE FROM tottyn_scraper.batch");
     await client.query("DELETE FROM tottyn_notifications.items WHERE event_key LIKE 'scraper:%'");
     if (scope === "leads") {
-      await client.query("UPDATE tottyn_mail.bulk_runs SET status='cancelled', finished_at=now() WHERE status IN ('running','paused')");
-      await client.query("UPDATE tottyn_mail.bulk_recipients SET status='cancelled', lease=NULL WHERE status IN ('queued','review','sending')");
       await client.query("DELETE FROM tottyn_mail.bulk_runs");
       await client.query("DELETE FROM tottyn_scraper.leads");
       await client.query("DELETE FROM tottyn_notifications.items WHERE event_key LIKE 'bmailer:%'");
