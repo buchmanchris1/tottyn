@@ -100,7 +100,8 @@ usersRouter.patch("/:id", async (req, res, next) => {
     const passwordHash = password ? await hashPassword(password) : null;
     const { rows: [user] } = await client.query(
       `UPDATE tottyn_auth.users SET username=$2, first_name=$3, last_name=$4, email=$5, role=$6,
-       password_hash=COALESCE($7, password_hash), credential_version=credential_version + CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END
+       password_hash=COALESCE($7, password_hash),
+       credential_version=credential_version + CASE WHEN $7::text IS NOT NULL OR role IS DISTINCT FROM $6 THEN 1 ELSE 0 END
        WHERE id=$1 RETURNING ${publicColumns}`,
       [req.params.id, parsed.username, parsed.firstName, parsed.lastName, parsed.email, parsed.role, passwordHash],
     );

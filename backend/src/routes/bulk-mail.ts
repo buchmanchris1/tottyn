@@ -110,6 +110,12 @@ bulkMailRouter.post("/run", async (req, res) => {
   if (!["single", "multiple"].includes(mode) || !Array.isArray(campaigns) || campaigns.length < (mode === "multiple" ? 2 : 1) || campaigns.length > 20) return fail(res, 422, "Choose valid campaign settings.");
   if (campaigns.some((c: any) => !c || ![c.profile,c.template,c.senderName,c.subject].every((id:unknown)=>typeof id==="string"&&uuid.test(id)))) return fail(res, 422, "Complete each campaign's profile, template, sender name, and subject.");
   if (mode === "multiple" && campaigns.some((c:any,i:number)=>c.remaining&&i!==campaigns.length-1)) return fail(res,422,"Only the last campaign can use the remaining recipient emails.");
+  const allocations = mode === "multiple"
+    ? campaigns.map((campaign) => campaign.remaining ? null : Number(campaign.target))
+    : [];
+  if (allocations.some((count) => count !== null && (!Number.isSafeInteger(count) || count < 1))) {
+    return fail(res, 422, "Enter a valid email count for every campaign.");
+  }
   const client = await postgres.connect();
   try {
     await client.query("BEGIN");
@@ -129,17 +135,28 @@ bulkMailRouter.post("/run", async (req, res) => {
       [emailPattern.source.replace("(?:", "(")],
     );
     const recipients = leads.flatMap((lead) => lead.emails.map((email) => ({ lead, email })));
-    const planned = mode === "multiple"
-      ? campaigns.reduce((sum:number,c:any)=>sum+(c.remaining?0:Number(c.target)||0),0) + (campaigns.at(-1)?.remaining ? Math.max(0,recipients.length-campaigns.slice(0,-1).reduce((sum:number,c:any)=>sum+(Number(c.target)||0),0)) : 0)
+    const fixedTotal = allocations.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    const requested = mode === "multiple"
+      ? allocations.at(-1) === null ? Math.max(fixedTotal, recipients.length) : fixedTotal
       : input.scope === "custom" ? input.target : recipients.length;
-    const requested = planned;
     if (!Number.isSafeInteger(requested) || requested < 1 || requested > recipients.length) { await client.query("ROLLBACK"); return fail(res, 422, `Requested count must be between 1 and ${recipients.length} available recipient emails.`); }
+    if (allocations.at(-1) === null && fixedTotal >= recipients.length) {
+      await client.query("ROLLBACK");
+      return fail(res, 422, "Leave at least one recipient email for the last campaign.");
+    }
     const remaining = Math.max(0, accountRows.reduce((sum:any, account:any) => sum + Math.max(0,settings.daily_limit-account.used-account.test_used-account.reserved),0));
     const target = Math.min(requested, remaining);
     if (!target) { await client.query("ROLLBACK"); return fail(res, 409, "The shared mailbox daily quota is full."); }
     const plan = recipients.slice(0, target);
-    const campaignPlan = campaigns.map((c: any, i: number) => ({ profile: c.profile, template: c.template, senderName: c.senderName, subject: c.subject, target: c.remaining ? Math.max(0,target-campaigns.slice(0,i).reduce((s:number,p:any)=>s+(Number(p.target)||0),0)) : Number(c.target) }));
-    if (mode === "multiple" && campaignPlan.some((c: any) => !Number.isSafeInteger(c.target) || c.target < 1) ) { await client.query("ROLLBACK"); return fail(res, 422, "Enter a valid email count for every campaign."); }
+    let unallocated = target;
+    const campaignPlan = (mode === "single" ? campaigns.slice(0, 1) : campaigns).map((campaign, index) => {
+      const count = Math.min(allocations[index] ?? unallocated, unallocated);
+      unallocated -= count;
+      return {
+        profile: campaign.profile, template: campaign.template, senderName: campaign.senderName,
+        subject: campaign.subject, target: count,
+      };
+    });
     const campaignSettings = [];
     for (const c of campaignPlan) {
       const [profileResult,templateResult,subjectResult,senderResult] = await Promise.all([

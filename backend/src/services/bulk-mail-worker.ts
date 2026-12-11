@@ -27,6 +27,17 @@ function transientSmtpError(error: unknown) {
   return (code >= 400 && code < 500) || ["ETIMEDOUT","ECONNECTION","ECONNRESET","EPIPE","ESOCKET"].includes(name);
 }
 
+const eligibleRecipients = `
+      FROM tottyn_mail.bulk_recipients r JOIN tottyn_mail.bulk_runs b ON b.id=r.run_id AND b.status='running'
+      JOIN tottyn_mail.accounts a ON a.id=r.account_id
+      WHERE r.status='queued' AND r.next_attempt_at<=now() AND a.bulk_next_send_at<=now()
+      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.status='sending')
+      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.status='sending')
+      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.bulk_recipients active WHERE active.account_id=a.id AND active.status='sending')
+      AND ((SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown')) +
+        (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown')))) < (SELECT daily_limit FROM tottyn_mail.settings))
+`;
+
 async function claim() {
   const client=await postgres.connect();
   const claimStartedAt=Date.now();
@@ -40,17 +51,13 @@ async function claim() {
     const {rows:[job]}=await client.query<Job>(`SELECT r.id::text AS recipient_id,r.id::text AS job_id,r.run_id::text,r.lead_serial_number,r.campaign_index,r.recipient,r.sender_name,r.subject,r.body,r.attempts,
       r.created_at AS queue_entered_at,r.next_attempt_at,a.bulk_next_send_at,
       a.id,a.email,a.host,a.port,a.username,a.secret,a.provider,a.revision,b.target
-      FROM tottyn_mail.bulk_recipients r JOIN tottyn_mail.bulk_runs b ON b.id=r.run_id AND b.status='running'
-      JOIN tottyn_mail.accounts a ON a.id=r.account_id
-      WHERE r.status='queued' AND r.next_attempt_at<=now() AND a.bulk_next_send_at<=now()
-      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.status='sending')
-      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.status='sending')
-      AND NOT EXISTS (SELECT 1 FROM tottyn_mail.bulk_recipients active WHERE active.account_id=a.id AND active.status='sending')
-      AND ((SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown')) +
-        (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown')))) < (SELECT daily_limit FROM tottyn_mail.settings))
+      ${eligibleRecipients}
       ORDER BY r.id LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED FOR SHARE OF b SKIP LOCKED`);
     selectionMs=Date.now()-selectionStartedAt;
     if (!job) { await client.query("COMMIT"); return null; }
+    // A competing claim can commit after the selection snapshot but before we acquire the mailbox lock.
+    const eligible = await client.query(`SELECT 1 ${eligibleRecipients} AND r.id=$1`, [job.recipient_id]);
+    if (!eligible.rowCount) { await client.query("COMMIT"); return null; }
     const lease=randomUUID();
     await client.query("UPDATE tottyn_mail.bulk_recipients SET status='sending',started_at=now(),last_attempt_at=now(),heartbeat_at=now(),attempts=attempts+1,lease=$2 WHERE id=$1",[job.recipient_id,lease]);
     const {rows:[ledger]}=await client.query(`INSERT INTO tottyn_mail.sends(account_id,recipient,sender_name,subject,body,status,started_at,
