@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { sessionCookie } from "@/utils/session-cookie";
 
 type Counts = { leads: number; sent: number };
-export type DashboardData = { today: Counts; yesterday: Counts; week: Counts[]; accepted: number };
+export type DashboardData = { today: Counts; yesterday: Counts; week: Counts[]; accepted: number; failed: number; unknown: number };
 
 export async function loadDashboard(): Promise<DashboardData | null> {
   const token = (await cookies()).get(sessionCookie)?.value;

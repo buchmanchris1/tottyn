@@ -34,7 +34,7 @@ function DashboardPage() {
       </div>
 
       <div className="col-span-12 xl:col-span-5">
-        <MonthlyTarget accepted={data.accepted} />
+        <MonthlyTarget accepted={data.accepted} failed={data.failed ?? 0} unknown={data.unknown ?? 0} />
       </div>
 
       <div className="col-span-12">

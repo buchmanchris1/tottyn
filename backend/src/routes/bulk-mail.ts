@@ -7,6 +7,14 @@ import { session } from "./auth.ts";
 export const bulkMailRouter = Router();
 const fail = (res: Response, status: number, message: string) => res.status(status).json({ error: { message } });
 const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+const poolEmails = `CASE WHEN jsonb_typeof(details->'correspondentEmails')='array'
+  THEN details->'correspondentEmails' ELSE jsonb_build_array(details->>'correspondentEmail') END`;
+const normalizedEmails = `ARRAY(
+  SELECT lower(btrim(value #>> '{}')) AS email
+  FROM jsonb_array_elements(${poolEmails}) WITH ORDINALITY AS addresses(value, position)
+  WHERE jsonb_typeof(value)='string' AND btrim(value #>> '{}') ~* $1
+  GROUP BY 1 ORDER BY min(position)
+)`;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const resetDelayMs = 10000;
 const resetKey = (authorization: string, ticket: string) =>
@@ -29,12 +37,12 @@ bulkMailRouter.get("/", async (_req, res) => {
       (SELECT count(*)::int FROM tottyn_mail.tests WHERE queued_at>=date_trunc('day',now()) AND (status='queued' OR (ledger_send_id IS NULL AND status IN ('sending','unknown')))) AS tests,
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients WHERE status='queued') AS reserved
       FROM tottyn_mail.settings s LEFT JOIN tottyn_mail.accounts a ON true GROUP BY s.daily_limit`),
-    postgres.query(`SELECT count(*)::int AS leads, COALESCE(sum(jsonb_array_length(emails)),0)::int AS recipients FROM (
-      SELECT COALESCE(details->'correspondentEmails',CASE WHEN NULLIF(details->>'correspondentEmail','') IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(details->>'correspondentEmail') END) emails
-      FROM tottyn_scraper.leads) x`),
+    postgres.query(`SELECT count(*)::int AS leads, COALESCE(sum(cardinality(${normalizedEmails})),0)::int AS recipients
+      FROM tottyn_scraper.leads`, [emailPattern.source.replace("(?:", "(")]),
     postgres.query(`SELECT id,mode,status,target,sent_count AS sent,failed_count AS failed,campaigns,
       GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at)) * 1000)::double precision AS "elapsedMs",
-      (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='queued') AS remaining,
+      (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status IN ('queued','sending')) AS remaining,
+      (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='sending') AS "inFlight",
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='review') AS "needsReview"
       FROM tottyn_mail.bulk_runs ORDER BY (status IN ('running','paused')) DESC,started_at DESC LIMIT 1`),
     postgres.query(`SELECT id,run_id AS "runId",lead_serial_number AS "serialNumber",recipient,campaign_index AS "campaignIndex",message,
@@ -115,8 +123,11 @@ bulkMailRouter.post("/run", async (req, res) => {
       (SELECT count(*) FROM tottyn_mail.bulk_recipients r WHERE r.account_id=a.id AND r.status='queued')::int reserved
       FROM tottyn_mail.accounts a ORDER BY a.last_selected_at NULLS FIRST,id FOR UPDATE`);
     if (!accountRows.length) { await client.query("ROLLBACK"); return fail(res, 409, "Add and test an SMTP mailbox before starting a campaign."); }
-    const { rows: leads } = await client.query(`SELECT serial_number,details,COALESCE(details->'correspondentEmails',CASE WHEN NULLIF(details->>'correspondentEmail','') IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(details->>'correspondentEmail') END) AS emails FROM tottyn_scraper.leads ORDER BY added_at,serial_number FOR UPDATE`);
-    const recipients = leads.flatMap((lead: any) => [...new Set((lead.emails as unknown[]).filter((e): e is string => typeof e === 'string' && emailPattern.test(e.trim())).map((e: string) => e.trim().toLowerCase()))].map((email: string) => ({ lead, email })));
+    const { rows: leads } = await client.query<{ serial_number: string; details: Record<string, string>; emails: string[] }>(
+      `SELECT serial_number, details, ${normalizedEmails} AS emails FROM tottyn_scraper.leads ORDER BY added_at,serial_number FOR UPDATE`,
+      [emailPattern.source.replace("(?:", "(")],
+    );
+    const recipients = leads.flatMap((lead) => lead.emails.map((email) => ({ lead, email })));
     const planned = mode === "multiple"
       ? campaigns.reduce((sum:number,c:any)=>sum+(c.remaining?0:Number(c.target)||0),0) + (campaigns.at(-1)?.remaining ? Math.max(0,recipients.length-campaigns.slice(0,-1).reduce((sum:number,c:any)=>sum+(Number(c.target)||0),0)) : 0)
       : input.scope === "custom" ? input.target : recipients.length;

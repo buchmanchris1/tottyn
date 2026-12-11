@@ -47,7 +47,7 @@ async function claim() {
       AND NOT EXISTS (SELECT 1 FROM tottyn_mail.bulk_recipients active WHERE active.account_id=a.id AND active.status='sending')
       AND ((SELECT count(*) FROM tottyn_mail.sends s WHERE s.account_id=a.id AND s.created_at>=date_trunc('day',now()) AND s.status IN ('sending','sent','unknown')) +
         (SELECT count(*) FROM tottyn_mail.tests t WHERE t.account_id=a.id AND t.queued_at>=date_trunc('day',now()) AND (t.status='queued' OR (t.ledger_send_id IS NULL AND t.status IN ('sending','passed','unknown')))) < (SELECT daily_limit FROM tottyn_mail.settings))
-      ORDER BY r.id LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED`);
+      ORDER BY r.id LIMIT 1 FOR UPDATE OF r,a SKIP LOCKED FOR SHARE OF b SKIP LOCKED`);
     selectionMs=Date.now()-selectionStartedAt;
     if (!job) { await client.query("COMMIT"); return null; }
     const lease=randomUUID();
@@ -104,10 +104,19 @@ async function finish(job: Job, lease: string, message: string | null, retryable
     } else if (!message) {
       await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`,[job.id,bulkIntervalMs(job.provider)]);
       await client.query("SELECT serial_number FROM tottyn_scraper.leads WHERE serial_number=$1 FOR UPDATE",[job.lead_serial_number]);
-      await client.query(`UPDATE tottyn_scraper.leads SET details=CASE
-        WHEN jsonb_typeof(details->'correspondentEmails')='array' THEN jsonb_set(details,'{correspondentEmails}',COALESCE((SELECT jsonb_agg(e) FROM jsonb_array_elements_text(details->'correspondentEmails') e WHERE lower(e)<>lower($2)),'[]'::jsonb))
-        WHEN lower(details->>'correspondentEmail')=lower($2) THEN details-'correspondentEmail' ELSE details END
-        WHERE serial_number=$1`,[job.lead_serial_number,job.recipient]);
+      await client.query(`WITH remaining AS (
+        SELECT COALESCE(jsonb_agg(e.email ORDER BY e.position), '[]'::jsonb) AS emails
+        FROM tottyn_scraper.leads l CROSS JOIN LATERAL jsonb_array_elements_text(
+          CASE WHEN jsonb_typeof(l.details->'correspondentEmails')='array' THEN l.details->'correspondentEmails'
+            ELSE jsonb_build_array(l.details->>'correspondentEmail') END
+        ) WITH ORDINALITY AS e(email, position)
+        WHERE l.serial_number=$1 AND btrim(e.email)<>'' AND lower(btrim(e.email))<>lower($2)
+      )
+      UPDATE tottyn_scraper.leads l
+      SET details=(l.details-'correspondentEmail') || jsonb_build_object('correspondentEmails', remaining.emails)
+        || CASE WHEN remaining.emails->0 IS NULL THEN '{}'::jsonb
+                ELSE jsonb_build_object('correspondentEmail', remaining.emails->0) END
+      FROM remaining WHERE l.serial_number=$1`,[job.lead_serial_number,job.recipient]);
       await client.query(`DELETE FROM tottyn_scraper.leads WHERE serial_number=$1 AND NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(details->'correspondentEmails')='array' THEN details->'correspondentEmails'
           WHEN NULLIF(details->>'correspondentEmail','') IS NOT NULL THEN jsonb_build_array(details->>'correspondentEmail') ELSE '[]'::jsonb END) e

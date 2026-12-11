@@ -105,7 +105,7 @@ export default function ScraperWorkspace() {
         action={action}
         disabled={!batch || batch.state === "complete" || changing || uploading}
         onAction={() => setConfirmation(action)}
-        resetAction={<ResetScraperButton scope="scraper" allowed={!!batch && !running && !changing && !uploading}
+        resetAction={<ResetScraperButton scope="scraper" allowed={!!batch && !batch.active && !running && !changing && !uploading}
           onReset={reconnect} />}
       />
       {batch && data.review.length > 0 && (

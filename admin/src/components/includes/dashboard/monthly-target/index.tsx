@@ -11,9 +11,10 @@ const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
 
-export default function MonthlyTarget({ accepted }: { accepted: number }) {
+export default function MonthlyTarget({ accepted, failed, unknown }: { accepted: number; failed: number; unknown: number }) {
   const { theme } = useTheme();
-  const series = [0];
+  const attempts = accepted + failed + unknown;
+  const series = [attempts ? Math.round(accepted / attempts * 100) : 0];
   const options: ApexOptions = {
     colors: ["#9CB9FF"],
     chart: {
@@ -46,7 +47,7 @@ export default function MonthlyTarget({ accepted }: { accepted: number }) {
             offsetY: -35,
             color: theme === "dark" ? "#FFFFFF" : "#1D2939",
             formatter: function () {
-              return "—";
+              return attempts ? `${series[0]}%` : "0";
             },
           },
         },
@@ -100,16 +101,16 @@ export default function MonthlyTarget({ accepted }: { accepted: number }) {
             </div>
 
             <span className="absolute bottom-2.5 start-1/2 -translate-x-1/2 text-sm font-medium text-gray-500 dark:text-gray-400">
-              Inbox placement
+              {attempts ? "Acceptance rate" : "Recorded attempts"}
             </span>
           </div>
           <p className="mx-auto mt-4.5 w-full max-w-95 text-center text-sm text-gray-500 sm:text-base dark:text-gray-400">
-            SMTP logs do not report inbox or spam placement.
+            {attempts ? "Today's send attempts for the current bulk batch." : "No send outcomes recorded for this batch today."}
           </p>
         </div>
       </div>
 
-      <MonthlyStats accepted={accepted} />
+      <MonthlyStats accepted={accepted} failed={failed} unknown={unknown} />
     </div>
   );
 }

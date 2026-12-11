@@ -1,11 +1,11 @@
 import { useTheme } from "@/context/theme-context";
 
-export default function MonthlyStats({ accepted }: { accepted: number }) {
+export default function MonthlyStats({ accepted, failed, unknown }: { accepted: number; failed: number; unknown: number }) {
   const { theme } = useTheme();
   const stats = [
-    { label: "Inbox", value: "—" },
-    { label: "Spam", value: "—" },
-    { label: "SMTP accepted today", value: accepted.toLocaleString() },
+    { label: "Accepted", value: accepted.toLocaleString() },
+    { label: "Failed", value: failed.toLocaleString() },
+    { label: "Unconfirmed", value: unknown.toLocaleString() },
   ];
 
   return (
