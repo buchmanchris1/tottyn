@@ -8,7 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/utils";
-import { IoPencil as PencilIcon, IoTrash as TrashIcon } from "react-icons/io5";
+import { LuPencil as PencilIcon, LuTrash2 as TrashIcon } from "react-icons/lu";
 import type { ManagementRow, ManagementTab } from "./types";
 
 interface TableGridProps {
@@ -128,7 +128,7 @@ export default function TableGrid({
                 <TableCell className={cellClass}>
                   <div className="flex justify-end gap-2">
                     <Button
-                      variant="outline"
+                      variant="iconOnly"
                       size="icon-xs"
                       aria-label={`Edit ${row.name}`}
                       disabled={!onEdit}
@@ -137,7 +137,7 @@ export default function TableGrid({
                       <PencilIcon className="size-5 text-amber-500 dark:text-amber-400" />
                     </Button>
                     <Button
-                      variant="outline"
+                      variant="iconOnly"
                       size="icon-xs"
                       aria-label={`Delete ${row.name}`}
                       onClick={() => onDelete(row)}

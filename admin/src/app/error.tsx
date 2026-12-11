@@ -11,7 +11,6 @@ const pageNames: Record<string, string> = {
   "/mail-infrastructure": "Mail Infrastructure",
   "/user-management": "User Management",
   "/system-operations": "System Operations",
-  "/access-activity": "Access Activity",
 };
 
 export default function ErrorPage({ retry, reset }: { retry?: () => void; reset: () => void }) {

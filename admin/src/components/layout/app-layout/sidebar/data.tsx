@@ -8,7 +8,6 @@ import {
   IoServer as ServerIcon,
   IoPersonAdd as AddUserIcon,
   IoSettings as OperationsIcon,
-  IoTime as ActivityIcon,
 } from "react-icons/io5";
 import type { NavItem } from "./types";
 
@@ -52,5 +51,4 @@ export const navItems: NavItem[] = [
   { icon: <ServerIcon className="size-6" />, key: "mailInfrastructure", path: "/mail-infrastructure", roles: ["Developer"] },
   { icon: <AddUserIcon className="size-6" />, key: "userManagement", path: "/user-management", roles: ["Developer"] },
   { icon: <OperationsIcon className="size-6" />, key: "systemOperations", path: "/system-operations", roles: ["Developer"] },
-  { icon: <ActivityIcon className="size-6" />, key: "accessActivity", path: "/access-activity", roles: ["Developer"] },
 ];

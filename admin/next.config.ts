@@ -17,6 +17,12 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  rewrites() {
+    return [
+      { source: "/api/mailers/mailboxes/:path*", destination: "/api/mailboxes/:path*" },
+      { source: "/api/bmailers/mailboxes/:path*", destination: "/api/mailboxes/bmailer/:path*" },
+    ];
+  },
   redirects() {
     return [
       {

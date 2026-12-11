@@ -17,7 +17,8 @@ export async function hashPassword(password: string) {
 }
 
 export async function verifyPassword(password: string, hash?: string) {
-  const [salt, digest] = (hash ?? "0".repeat(32) + ":" + "0".repeat(128)).split(":");
+  const validHash = typeof hash === "string" && /^[a-f0-9]{32}:[a-f0-9]{128}$/.test(hash);
+  const [salt, digest] = (validHash ? hash : "0".repeat(32) + ":" + "0".repeat(128)).split(":");
   const matches = timingSafeEqual(await derive(password, salt), Buffer.from(digest, "hex"));
-  return Boolean(hash) && matches;
+  return validHash && matches;
 }

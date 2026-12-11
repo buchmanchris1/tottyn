@@ -30,7 +30,7 @@ async function verifyAndAuthorize(request: NextRequest, token: string) {
   }
   const path = request.nextUrl.pathname;
   if (role === "Tester" && path === "/") return NextResponse.redirect(new URL("/leads", request.url));
-  const developerRoutes = ["/mail-infrastructure", "/user-management", "/system-operations", "/access-activity"];
+  const developerRoutes = ["/mail-infrastructure", "/user-management", "/system-operations"];
   const testerRoutes = ["/leads", "/scrapper", "/scraper", "/mailers", "/bmailers"];
   const adminRoutes = ["/mail-profiles"];
   const isIn = (roots: string[]) => roots.some((root) => path === root || path.startsWith(`${root}/`));
@@ -47,5 +47,5 @@ async function verifyAndAuthorize(request: NextRequest, token: string) {
 }
 
 export const config = {
-  matcher: ["/", "/leads/:path*", "/scrapper/:path*", "/scraper/:path*", "/settings/:path*", "/mail-profiles/:path*", "/mailers/:path*", "/bmailers/:path*", "/mail-infrastructure/:path*", "/user-management/:path*", "/system-operations/:path*", "/access-activity/:path*", "/profile/:path*"],
+  matcher: ["/", "/leads/:path*", "/scrapper/:path*", "/scraper/:path*", "/settings/:path*", "/mail-profiles/:path*", "/mailers/:path*", "/bmailers/:path*", "/mail-infrastructure/:path*", "/user-management/:path*", "/system-operations/:path*", "/profile/:path*"],
 };

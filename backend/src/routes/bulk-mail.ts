@@ -32,7 +32,8 @@ bulkMailRouter.get("/", async (_req, res) => {
     postgres.query(`SELECT count(*)::int AS leads, COALESCE(sum(jsonb_array_length(emails)),0)::int AS recipients FROM (
       SELECT COALESCE(details->'correspondentEmails',CASE WHEN NULLIF(details->>'correspondentEmail','') IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(details->>'correspondentEmail') END) emails
       FROM tottyn_scraper.leads) x`),
-    postgres.query(`SELECT id,mode,status,target,sent_count AS sent,failed_count AS failed,campaigns,started_at AS "startedAt",
+    postgres.query(`SELECT id,mode,status,target,sent_count AS sent,failed_count AS failed,campaigns,
+      GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at)) * 1000)::double precision AS "elapsedMs",
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='queued') AS remaining,
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='review') AS "needsReview"
       FROM tottyn_mail.bulk_runs ORDER BY (status IN ('running','paused')) DESC,started_at DESC LIMIT 1`),

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { IoRefresh, IoTrash } from "react-icons/io5";
+import { IoRefresh } from "react-icons/io5";
+import { LuTrash2 } from "react-icons/lu";
 import TablePagination from "@/components/common/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -58,8 +59,8 @@ export default function BmailerReviewList({
                   <Button type="button" variant="outline" size="icon-sm" title="Retry email" aria-label={`Retry email to ${record.recipient}`} aria-busy={pending?.id === record.id && pending.action === "retry"} disabled={!!pending} onClick={(event) => void handle(record.id, "retry", event.currentTarget.closest("li"))}>
                     {pending?.id === record.id && pending.action === "retry" ? <Spinner aria-hidden="true" /> : <IoRefresh className="size-4" aria-hidden="true" />}
                   </Button>
-                  <Button type="button" variant="outline" size="icon-sm" className="text-red-600 dark:text-red-400" title="Remove lead" aria-label={`Remove lead ${record.serialNumber}`} aria-busy={pending?.id === record.id && pending.action === "delete"} disabled={!!pending} onClick={(event) => void handle(record.id, "delete", event.currentTarget.closest("li"))}>
-                    {pending?.id === record.id && pending.action === "delete" ? <Spinner aria-hidden="true" /> : <IoTrash className="size-4" aria-hidden="true" />}
+                  <Button type="button" variant="iconOnly" size="icon-sm" className="text-red-600 dark:text-red-400" title="Remove lead" aria-label={`Remove lead ${record.serialNumber}`} aria-busy={pending?.id === record.id && pending.action === "delete"} disabled={!!pending} onClick={(event) => void handle(record.id, "delete", event.currentTarget.closest("li"))}>
+                    {pending?.id === record.id && pending.action === "delete" ? <Spinner aria-hidden="true" /> : <LuTrash2 className="size-4" aria-hidden="true" />}
                   </Button>
                 </div>
               </li>

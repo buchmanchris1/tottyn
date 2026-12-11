@@ -44,54 +44,22 @@ const options: ApexOptions = {
   plotOptions: { pie: { expandOnClick: false, donut: { size: "72%" } } },
 };
 
-function CampaignTimer({ runId, startedAt, running }: { runId?: string; startedAt?: string; running: boolean }) {
-  const [tick, setTick] = useState(0);
-  const runKey = runId ?? "";
-  const context = `${runKey}:${running}`;
+function CampaignTimer({ elapsedMs, live }: { elapsedMs: number; live: boolean }) {
+  const [additionalMs, setAdditionalMs] = useState(0);
   useEffect(() => {
-    if (!runKey || !running) return;
-    const interval = window.setInterval(() => {
-      setTick((current) => current + 1);
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [context, runKey, running]);
+    if (!live) return;
+    const anchor = performance.now();
+    const timer = window.setInterval(() => setAdditionalMs(performance.now() - anchor), 250);
+    return () => window.clearInterval(timer);
+  }, [live]);
 
-  const time = (() => {
-    let initial = running && startedAt
-      ? Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000))
-      : 0;
-    if (runKey) {
-      try {
-        const saved = JSON.parse(localStorage.getItem(`bmailer:elapsed:${runKey}`) ?? "null");
-        if (Number.isFinite(saved?.elapsedSeconds) && typeof saved?.running === "boolean") {
-          initial = saved.elapsedSeconds + (running && saved.running && Number.isFinite(saved.updatedAt)
-            ? Math.max(0, Math.floor((Date.now() - saved.updatedAt) / 1000))
-            : 0);
-        }
-      } catch {
-        // Fall back to the run start time when local timer data is unavailable.
-      }
-    }
-    return initial + (running ? tick : 0);
-  })();
-
-  useEffect(() => {
-    if (!runKey) return;
-    try {
-      const previous = JSON.parse(localStorage.getItem(`bmailer:elapsed:${runKey}`) ?? "null");
-      const storedSeconds = Number.isFinite(previous?.elapsedSeconds) ? previous.elapsedSeconds : 0;
-      const seconds = Math.max(storedSeconds, time);
-      localStorage.setItem(`bmailer:elapsed:${runKey}`, JSON.stringify({ elapsedSeconds: seconds, running, updatedAt: Date.now() }));
-    } catch {
-      // The visible timer continues even if browser storage is unavailable.
-    }
-  }, [runKey, running, time]);
+  const time = Math.floor((elapsedMs + additionalMs) / 1000);
 
   const display = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60]
     .map((part) => String(part).padStart(2, "0"))
     .join(":");
   return (
-    <p role="timer" aria-label={`Campaign duration ${display}`} className="whitespace-nowrap text-center text-sm text-gray-500 tabular-nums dark:text-gray-400">
+    <p role="timer" title="Elapsed campaign time, including pauses and queue waits" aria-label={`Campaign elapsed time ${display}`} className="whitespace-nowrap text-center text-sm text-gray-500 tabular-nums dark:text-gray-400">
       {display}
     </p>
   );
@@ -106,8 +74,7 @@ interface CampaignProgressCardProps {
   needsReview: number;
   running: boolean;
   paused?: boolean;
-  runId?: string;
-  startedAt?: string;
+  elapsedMs?: number;
   onSetup: () => void;
   onStop: () => void;
   canStart?: boolean;
@@ -123,8 +90,7 @@ export default function CampaignProgressCard({
   needsReview,
   running,
   paused = false,
-  runId,
-  startedAt,
+  elapsedMs = 0,
   onSetup,
   onStop,
   canStart = true,
@@ -185,7 +151,7 @@ export default function CampaignProgressCard({
             <p className="text-heading-five font-semibold text-gray-800 tabular-nums dark:text-white/90">
               {percent}%
             </p>
-            <CampaignTimer runId={runId} startedAt={startedAt} running={running} />
+            <CampaignTimer key={`${elapsedMs}:${running}:${paused}`} elapsedMs={elapsedMs} live={running || Boolean(paused)} />
           </div>
         </div>
       </div>

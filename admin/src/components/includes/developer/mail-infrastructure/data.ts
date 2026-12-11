@@ -13,7 +13,7 @@ export class MailboxError extends Error {
 }
 
 export async function mailboxRequest<T = void>(path = "", method = "GET", body?: object, signal?: AbortSignal): Promise<T> {
-  const response = await fetch("/api/mailboxes" + path, {
+  const response = await fetch("/api/mailers/mailboxes" + path, {
     method, cache: "no-store", signal,
     ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });

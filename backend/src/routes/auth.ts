@@ -57,7 +57,9 @@ export function createAuthRouter(redis: Redis) {
     const attempts = await redis.eval(
       "local n = redis.call('INCR', KEYS[1]); if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return n",
       1, key, 900,
-    );
+    ).catch(() => {
+      throw Object.assign(new Error("Login rate limiter unavailable"), { status: 503 });
+    });
     if (Number(attempts) > 10) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
     const { rows: [user] } = await postgres.query<Profile & { password_hash: string; credential_version: number }>(
       `SELECT ${columns}, u.password_hash, u.credential_version FROM tottyn_auth.users u WHERE u.username = $1`, [username],

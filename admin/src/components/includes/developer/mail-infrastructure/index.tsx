@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
-import { IoFlask, IoMail } from "react-icons/io5";
+import { IoMail } from "react-icons/io5";
+import { LuFlaskConical } from "react-icons/lu";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
 import PageUnavailable from "@/components/common/page-unavailable";
 import SettingsTable from "@/components/common/record-management/settings-table";
@@ -100,10 +101,10 @@ export default function SmtpAccounts() {
         renderExtraAction={({ id, name }) => {
           const path = "/account/" + id + "/test";
           const status = accounts.get(id)?.status;
-          return <Button variant="outline" size="icon-xs" disabled={Boolean(busy) || status === "queued" || status === "sending"}
+          return <Button variant="iconOnly" size="icon-xs" disabled={Boolean(busy) || status === "queued" || status === "sending"}
             aria-label={`Send a test to ${name}`} title="Send a test email to this mailbox"
             onClick={() => void mutate(path, "POST", "Test email queued.")}>
-            {busy === path || status === "sending" ? <Spinner /> : <IoFlask className="size-5 text-purple-600 dark:text-purple-400" />}
+            {busy === path || status === "sending" ? <Spinner /> : <LuFlaskConical className="size-5 text-purple-600 dark:text-purple-400" />}
           </Button>;
         }}
         section={section}

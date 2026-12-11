@@ -28,7 +28,6 @@ export const sidebarLabels = {
   bmailers: "BMailers",
   mailboxBMailer: "Mailbox BMailer",
   mailProfiles: "Mail Profiles",
-  accessActivity: "Access Activity",
   mailInfrastructure: "Mail Infrastructure",
   systemOperations: "System Operations",
   userManagement: "User Management",

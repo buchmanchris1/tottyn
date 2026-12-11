@@ -14,7 +14,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
   if (bulk) {
     if (backendPath && !/^(reset|run(?:\/[\da-f-]{36})?|review(?:\/[\d]+(?:\/retry)?)?)$/i.test(backendPath)) return new NextResponse(null, { status: 404 });
     try {
-      const url = new URL("/api/bmailers/" + backendPath, process.env.BACKEND_API_URL ?? "http://localhost:4000");
+      const url = new URL("/api/bmailers/mailboxes/" + backendPath, process.env.BACKEND_API_URL ?? "http://localhost:4000");
       const upstream = await fetch(url, { method: request.method, cache: "no-store", redirect: "error", signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: ["POST","PATCH","DELETE"].includes(request.method) ? await request.text() : undefined });
       return new NextResponse(upstream.body, { status: upstream.status, headers: { "Cache-Control": "no-store", "Content-Type": upstream.headers.get("Content-Type") ?? "application/json" } });
     } catch { return NextResponse.json({ error: { message: "The bulk mail service is unavailable." } }, { status: 503 }); }
@@ -23,7 +23,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
     return new NextResponse(null, { status: 404 });
   }
   try {
-    const url = new URL("/api/mailboxes/" + path, process.env.BACKEND_API_URL ?? "http://localhost:4000");
+    const url = new URL("/api/mailers/mailboxes/" + path, process.env.BACKEND_API_URL ?? "http://localhost:4000");
     const upstream = await fetch(url, {
       method: request.method, cache: "no-store", redirect: "error",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(path === "send" ? 45000 : 12000)]),

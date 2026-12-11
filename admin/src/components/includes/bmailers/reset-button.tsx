@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { scraperNotificationsChanged } from "@/utils/scraper-client";
 
 async function resetRequest(method: "POST" | "DELETE", body?: object) {
-  const response = await fetch("/api/mailboxes/bmailer/reset", {
+  const response = await fetch("/api/bmailers/mailboxes/reset", {
     method,
     cache: "no-store",
     headers: { "Content-Type": "application/json" },

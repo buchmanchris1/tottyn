@@ -14,6 +14,7 @@ import { mobileDevicesRouter } from "./routes/mobile-devices.ts";
 import { env } from "./config/env.ts";
 import { handleError, notFound } from "./middleware/errors.ts";
 import { createRateLimiter } from "./middleware/rate-limit.ts";
+import { serviceAvailability, systemOperationsRouter } from "./routes/system-operations.ts";
 
 export function createApp(redis: Redis) {
   const app = express();
@@ -30,14 +31,15 @@ export function createApp(redis: Redis) {
   app.use(express.json({ limit: "2mb" }));
 
   app.use("/api/auth", createAuthRouter(redis));
-  app.use("/api/users", usersRouter);
-  app.use("/api/scraper", scraperRouter);
-  app.use("/api/mailboxes", mailboxesRouter);
-  app.use("/api/bmailers", bulkMailRouter);
-  app.use("/api/mail-profiles", mailProfilesRouter);
-  app.use("/api/notifications", notificationsRouter);
+  app.use("/api/system-operations", systemOperationsRouter);
+  app.use("/api/users", serviceAvailability("users"), usersRouter);
+  app.use("/api/scraper", serviceAvailability("scraper"), scraperRouter);
+  app.use(["/api/mailers/mailboxes", "/api/mailboxes"], serviceAvailability("mailboxes"), mailboxesRouter);
+  app.use(["/api/bmailers/mailboxes", "/api/bmailers"], serviceAvailability("bmailers"), bulkMailRouter);
+  app.use("/api/mail-profiles", serviceAvailability("mail-profiles"), mailProfilesRouter);
+  app.use("/api/notifications", serviceAvailability("notifications"), notificationsRouter);
   app.use("/api/mobile/registration", createRateLimiter(redis, { name: "mobile-registration", limit: 20 }));
-  app.use("/api/mobile", mobileDevicesRouter);
+  app.use("/api/mobile", serviceAvailability("mobile"), mobileDevicesRouter);
   app.use(notFound);
   app.use(handleError);
   return app;

@@ -1,5 +1,6 @@
 import ComponentCard from "@/components/common/component-card";
 import TablePagination from "@/components/common/table-pagination";
+import { LuPencil as PencilIcon, LuTrash2 as TrashIcon } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -11,8 +12,6 @@ import {
 } from "@/components/ui/table";
 import {
   IoAdd as PlusIcon,
-  IoPencil as PencilIcon,
-  IoTrash as TrashIcon,
 } from "react-icons/io5";
 import {
   createColumnHelper,
@@ -158,7 +157,7 @@ export default function SettingsTable({
                     <div className="flex justify-end gap-2">
                       {renderExtraAction?.(row)}
                       <Button
-                        variant="outline"
+                        variant="iconOnly"
                         size="icon-xs"
                         aria-label={`Edit ${row.name}`}
                         onClick={() => onEdit(row)}
@@ -166,7 +165,7 @@ export default function SettingsTable({
                         <PencilIcon className="size-5 text-amber-500 dark:text-amber-400" />
                       </Button>
                       <Button
-                        variant="outline"
+                        variant="iconOnly"
                         size="icon-xs"
                         aria-label={`Delete ${row.name}`}
                         onClick={() => onDelete(row)}

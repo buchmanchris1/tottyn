@@ -62,7 +62,7 @@ function ScrapingTimer({ seconds, running }: { seconds: number; running: boolean
   const display = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60]
     .map((part) => String(part).padStart(2, "0")).join(":");
   return (
-    <p role="timer" aria-label={`Scraping duration ${display}`}
+    <p role="timer" title="Active scraping time, excluding pauses" aria-label={`Active scraping time ${display}`}
       className="whitespace-nowrap text-center text-sm text-gray-500 tabular-nums dark:text-gray-400">
       {display}
     </p>
