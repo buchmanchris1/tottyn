@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres } from "../services/connections.ts";
 import { cleanText } from "../services/identity.ts";
+import { renderTemplateEmail } from "../services/template-html.ts";
 import { encryptMailboxPassword, invalidateMailboxTransport, MailboxSendError, mailboxKey, sendMailboxMail, startMailboxHeartbeat, type MailSend } from "../services/mailboxes.ts";
 import { session } from "./auth.ts";
 
@@ -88,7 +89,7 @@ mailboxesRouter.post("/send", async (req, res) => {
   }
   const fields = input.fields && typeof input.fields === "object" && !Array.isArray(input.fields) ? input.fields : {};
   const subjectFields = input.subjectFields && typeof input.subjectFields === "object" && !Array.isArray(input.subjectFields) ? input.subjectFields : {};
-  const { rows: [template] } = await postgres.query<{content:{body?:string;fields?:{key:string;required:boolean;maxCharacters:string}[]}}>(
+  const { rows: [template] } = await postgres.query<{content:{body:string;bodyHtml?:string;fields?:{key:string;required:boolean;maxCharacters:string}[]}}>(
     "SELECT content FROM tottyn_mail.profile_options WHERE id=$1 AND kind='templates'", [input.template]);
   if (!template || typeof template.content.body !== "string") return fail(res, 422, "The selected template is unavailable.", ["template"]);
   let senderName = "";
@@ -125,16 +126,17 @@ mailboxesRouter.post("/send", async (req, res) => {
       const definition = schema.find((field) => field.key === key);
       if (!definition) throw new Error("A template field is no longer available.");
       const value = typeof values[key] === "string" ? cleanText(values[key], Number(definition.maxCharacters) || 4000) : "";
-      return html ? value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!) : value;
+      return value;
     });
   };
-  let body: string;
+  let email: ReturnType<typeof renderTemplateEmail>;
   try {
-    body = render(template.content.body, fields, template.content.fields ?? [], true);
+    email = renderTemplateEmail(template.content, (source) => render(source, fields, template.content.fields ?? [], true));
     subjectText = render(subjectText, subjectFields, subjectDefinitions);
   } catch (error) { return fail(res, 422, error instanceof Error ? error.message : "Check the template fields."); }
   if (subjectText.length > 78) return fail(res, 422, "The completed subject exceeds 78 characters.", ["subject"]);
-  if (body.length > 40000) return fail(res, 422, "The completed email exceeds the 40,000 character limit.");
+  if (email.plainText.length > 40000) return fail(res, 422, "The completed email exceeds the 40,000 character limit.");
+  const body = email.html;
 
   const client = await postgres.connect();
   let clientReleased = false;

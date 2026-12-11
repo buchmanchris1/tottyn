@@ -59,3 +59,28 @@ export function sanitizeTemplateHtml(value: unknown) {
   });
   return $.html();
 }
+
+export function renderTemplateEmail(
+  template: { body: string; bodyHtml?: string },
+  renderText: (source: string) => string,
+) {
+  const plainText = renderText(template.body);
+  const $ = load(template.bodyHtml || "", {}, false);
+  if (!template.bodyHtml?.trim()) {
+    const paragraph = $("<p>").text(plainText);
+    return { plainText, html: (paragraph.html() ?? "").replace(/\r\n?|\n/g, "<br>") };
+  }
+
+  $.root().add($("*")).contents().each((_, node) => {
+    if (node.type === "text") node.data = renderText(node.data);
+  });
+  // Empty editor paragraphs need content to occupy a line in email clients.
+  $("p:empty").append("<br>");
+  $("p").each((_, node) => {
+    const paragraph = $(node);
+    const style = paragraph.attr("style");
+    paragraph.attr("style", style ? `margin: 0; ${style}` : "margin: 0");
+  });
+  const html = ($.html() ?? "").replace(/\r\n?|\n/g, "<br>");
+  return { plainText, html: `<div style="white-space: pre-wrap">${html}</div>` };
+}

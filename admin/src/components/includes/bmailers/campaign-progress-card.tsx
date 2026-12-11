@@ -59,7 +59,7 @@ function CampaignTimer({ elapsedMs, live }: { elapsedMs: number; live: boolean }
     .map((part) => String(part).padStart(2, "0"))
     .join(":");
   return (
-    <p role="timer" title="Elapsed campaign time, including pauses and queue waits" aria-label={`Campaign elapsed time ${display}`} className="whitespace-nowrap text-center text-sm text-gray-500 tabular-nums dark:text-gray-400">
+    <p role="timer" title="Active campaign time, excluding pauses" aria-label={`Active campaign time ${display}`} className="whitespace-nowrap text-center text-sm text-gray-500 tabular-nums dark:text-gray-400">
       {display}
     </p>
   );
@@ -151,7 +151,7 @@ export default function CampaignProgressCard({
             <p className="text-heading-five font-semibold text-gray-800 tabular-nums dark:text-white/90">
               {percent}%
             </p>
-            <CampaignTimer key={`${elapsedMs}:${running}:${paused}`} elapsedMs={elapsedMs} live={running || Boolean(paused)} />
+            <CampaignTimer key={`${elapsedMs}:${running}`} elapsedMs={elapsedMs} live={running} />
           </div>
         </div>
       </div>

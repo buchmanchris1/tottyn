@@ -44,7 +44,7 @@ export async function notifyBulkProgress(client: PoolClient, runId: string) {
 
   const { rows: [{ seconds }] } = await client.query<{ seconds: number }>(
     `UPDATE tottyn_mail.bulk_runs SET status='completed',finished_at=clock_timestamp(),updated_at=now()
-     WHERE id=$1 RETURNING floor(GREATEST(0, extract(epoch FROM finished_at-started_at)))::int AS seconds`,
+     WHERE id=$1 RETURNING floor(active_seconds)::int AS seconds`,
     [runId],
   );
   const duration = seconds < 60 ? `${seconds} sec` : `${Math.round(seconds / 60)} min`;

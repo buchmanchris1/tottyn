@@ -3,6 +3,7 @@ import { Router, type Response } from "express";
 import { postgres, redis } from "../services/connections.ts";
 import { bulkRecipientCounts, notifyBulkMail } from "../services/bulk-mail-notifications.ts";
 import { mailboxKey } from "../services/mailboxes.ts";
+import { renderTemplateEmail } from "../services/template-html.ts";
 import { session } from "./auth.ts";
 
 export const bulkMailRouter = Router();
@@ -41,7 +42,7 @@ bulkMailRouter.get("/", async (_req, res) => {
     postgres.query(`SELECT count(*)::int AS leads, COALESCE(sum(cardinality(${normalizedEmails})),0)::int AS recipients
       FROM tottyn_scraper.leads`, [emailPattern.source.replace("(?:", "(")]),
     postgres.query(`SELECT id,mode,status,target,sent_count AS sent,failed_count AS failed,campaigns,
-      GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at)) * 1000)::double precision AS "elapsedMs",
+      (active_seconds + COALESCE(GREATEST(0, extract(epoch FROM clock_timestamp() - running_since)), 0)) * 1000 AS "elapsedMs",
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status IN ('queued','sending')) AS remaining,
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='sending') AS "inFlight",
       (SELECT count(*)::int FROM tottyn_mail.bulk_recipients r WHERE r.run_id=bulk_runs.id AND r.status='review') AS "needsReview"
@@ -159,44 +160,54 @@ bulkMailRouter.post("/run", async (req, res) => {
     });
     const campaignSettings = [];
     for (const c of campaignPlan) {
-      const [profileResult,templateResult,subjectResult,senderResult] = await Promise.all([
-        client.query("SELECT id FROM tottyn_mail.profiles WHERE id=$1",[c.profile]),
-        client.query("SELECT content FROM tottyn_mail.profile_options WHERE id=$1 AND kind='templates'",[c.template]),
-        client.query("SELECT content FROM tottyn_mail.profile_options WHERE id=$1 AND kind='subjects'",[c.subject]),
-        client.query("SELECT name FROM tottyn_mail.profile_options WHERE id=$1 AND kind='sender-names'",[c.senderName]),
-      ]);
-      if (!profileResult.rows[0]||!templateResult.rows[0]||!subjectResult.rows[0]||!senderResult.rows[0]) { await client.query("ROLLBACK"); return fail(res,422,"A selected campaign option is no longer available."); }
-      campaignSettings.push({template:templateResult.rows[0],subject:subjectResult.rows[0],sender:senderResult.rows[0]});
+      const { rows: [options] } = await client.query(`SELECT
+        template.content AS template, subject.content AS subject, sender.name AS sender
+        FROM tottyn_mail.profiles p
+        JOIN tottyn_mail.profile_options template ON template.id=$2 AND template.kind='templates'
+        JOIN tottyn_mail.profile_options subject ON subject.id=$3 AND subject.kind='subjects'
+        JOIN tottyn_mail.profile_options sender ON sender.id=$4 AND sender.kind='sender-names'
+        WHERE p.id=$1`, [c.profile, c.template, c.subject, c.senderName]);
+      if (!options) { await client.query("ROLLBACK"); return fail(res,422,"A selected campaign option is no longer available."); }
+      campaignSettings.push(options);
     }
     const runId = randomUUID();
     await client.query("INSERT INTO tottyn_mail.bulk_runs(id,mode,target,campaigns) VALUES($1,$2,$3,$4)", [runId, mode, target, JSON.stringify(campaignPlan)]);
     let campaignIndex = 0, campaignUsed = 0, accountCursor = 0;
     const accountSlots = accountRows.map((account:any) => Math.max(0,settings.daily_limit-account.used-account.test_used-account.reserved));
+    const queuedRecipients = [];
     for (let i=0;i<plan.length;i++) {
       if (mode === "multiple") {
         while (campaignIndex < campaignPlan.length-1 && campaignUsed >= campaignPlan[campaignIndex].target) { campaignIndex++; campaignUsed=0; }
       }
-      const config = campaignPlan[campaignIndex];
       const {template,subject,sender} = campaignSettings[campaignIndex];
       const lead = plan[i].lead, email = plan[i].email;
       const values: Record<string,string> = { serialNo: lead.serial_number, serialNumber: lead.serial_number, correspondentName: lead.details.correspondentName ?? "", correspondentEmail: email, correspondentPhone: lead.details.correspondentPhone ?? "", correspondentAddress: lead.details.correspondentAddress ?? "" };
       const render = (text: string, defs: any[], html=false) => text.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_:string,key:string) => {
         if (!defs.some((d:any)=>d.key===key) && !Object.hasOwn(values,key)) throw new Error(`Template field ${key} is not available.`);
         const value=values[key]; if (value===undefined) throw new Error(`Template field ${key} is not available.`);
-        return html ? value.replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]!)) : value.replace(/[\r\n\u0000-\u001f\u007f]+/g," ");
+        return html ? value : value.replace(/[\r\n\u0000-\u001f\u007f]+/g," ");
       });
-      let body:string, subj:string;
-      try { body=render(template.content.body,template.content.fields??[],true); subj=render(subject.content.subject,subject.content.fields??[]); }
+      let emailBody: ReturnType<typeof renderTemplateEmail>, subj:string;
+      try {
+        emailBody = renderTemplateEmail(template, (source) => render(source, template.fields ?? [], true));
+        subj = render(subject.subject, subject.fields ?? []);
+      }
       catch (error) { await client.query("ROLLBACK"); return fail(res,422,error instanceof Error?error.message:"Template rendering failed."); }
-      if (!subj.trim() || subj.length>78 || body.length>40000) { await client.query("ROLLBACK"); return fail(res,422,"A completed subject or email body exceeds its allowed length."); }
+      if (!subj.trim() || subj.length>78 || emailBody.plainText.length>40000) { await client.query("ROLLBACK"); return fail(res,422,"A completed subject or email body exceeds its allowed length."); }
+      const body = emailBody.html;
       let accountIndex = accountSlots.findIndex((slots:number,index:number) => index >= accountCursor && slots > 0);
       if (accountIndex < 0) accountIndex = accountSlots.findIndex((slots:number) => slots > 0);
       if (accountIndex < 0) { await client.query("ROLLBACK"); return fail(res,409,"A mailbox daily quota has filled while preparing this campaign."); }
       const account = accountRows[accountIndex]; accountSlots[accountIndex]--;
       accountCursor = (accountIndex + 1) % accountRows.length;
-      await client.query(`INSERT INTO tottyn_mail.bulk_recipients(run_id,lead_serial_number,account_id,recipient,campaign_index,sender_name,subject,body) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[runId,lead.serial_number,account.id,email,campaignIndex,sender.name,subj,body]);
+      queuedRecipients.push([lead.serial_number, account.id, email, campaignIndex, sender, subj, body]);
       campaignUsed++;
     }
+    await client.query(`INSERT INTO tottyn_mail.bulk_recipients
+      (run_id,lead_serial_number,account_id,recipient,campaign_index,sender_name,subject,body)
+      SELECT $1, entry->>0, (entry->>1)::uuid, entry->>2, (entry->>3)::integer, entry->>4, entry->>5, entry->>6
+      FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS queue(entry, position)
+      ORDER BY position`, [runId, JSON.stringify(queuedRecipients)]);
     await notifyBulkMail(client, runId, "started", "Campaign started", "info", [
       ["Emails", target], ["Status", "Sending"],
     ]);
