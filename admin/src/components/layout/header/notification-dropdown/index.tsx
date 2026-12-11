@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 import { IoNotifications as BellIcon, IoClose as XIcon } from "react-icons/io5";
 import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
@@ -122,7 +123,10 @@ export default function NotificationDropdown() {
           </div>
         )}
         {!unavailable && !items && (
-          <p role="status" className="px-3 py-8 text-center text-sm text-gray-500">Loading notifications…</p>
+          <div role="status" className="flex justify-center px-3 py-8 text-gray-500 dark:text-gray-400">
+            <Spinner aria-hidden="true" />
+            <span className="sr-only">Loading notifications…</span>
+          </div>
         )}
         {!unavailable && items?.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">

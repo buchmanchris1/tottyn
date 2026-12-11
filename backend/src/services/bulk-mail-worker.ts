@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { postgres } from "./connections.ts";
+import { notifyBulkProgress } from "./bulk-mail-notifications.ts";
 import { log } from "../utils/logger.ts";
 import { MailboxSendError, mailboxKey, sendMailboxMail, startMailboxHeartbeat, type MailSend } from "./mailboxes.ts";
 
@@ -123,17 +124,7 @@ async function finish(job: Job, lease: string, message: string | null, retryable
         WHERE btrim(e)<>'' )`,[job.lead_serial_number]);
       await client.query("UPDATE tottyn_mail.bulk_runs SET sent_count=sent_count+1,updated_at=now() WHERE id=$1",[job.run_id]);
     }
-    const {rows:[run]}=await client.query(`SELECT target,sent_count,failed_count,halfway_notified,status,
-      NOT EXISTS(SELECT 1 FROM tottyn_mail.bulk_recipients WHERE run_id=$1 AND status IN ('queued','sending')) done FROM tottyn_mail.bulk_runs WHERE id=$1 FOR UPDATE`,[job.run_id]);
-    const processed=run.sent_count+run.failed_count;
-    if (!run.halfway_notified && processed>=Math.ceil(run.target/2)) {
-      await client.query("UPDATE tottyn_mail.bulk_runs SET halfway_notified=true,updated_at=now() WHERE id=$1",[job.run_id]);
-      await client.query(`INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href,metrics) VALUES($1,'info','Bulk email halfway complete',$2,'/bmailers/mailbox',$3) ON CONFLICT DO NOTHING`,[`bmailer:${job.run_id}:halfway`,`${processed} of ${run.target} recipient emails have been processed.`,JSON.stringify({sent:run.sent_count,failed:run.failed_count,target:run.target})]);
-    }
-    if (run.done && run.status!=='cancelled') {
-      await client.query("UPDATE tottyn_mail.bulk_runs SET status='completed',finished_at=now(),updated_at=now() WHERE id=$1",[job.run_id]);
-      await client.query(`INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href,metrics) VALUES($1,'success','Bulk email completed',$2,'/bmailers/mailbox',$3) ON CONFLICT DO NOTHING`,[`bmailer:${job.run_id}:completed`,`${run.sent_count} sent; ${run.failed_count} need review.`,JSON.stringify({sent:run.sent_count,failed:run.failed_count})]);
-    }
+    if (!shouldRetry) await notifyBulkProgress(client, job.run_id);
     await client.query("COMMIT");
     log("info","bmailer_job_finalized",{jobId:job.recipient_id,runId:job.run_id,mailboxId:job.id,
       outcome:message?(unknown?"unknown":shouldRetry?"retry_scheduled":"review"):"sent",
@@ -166,17 +157,41 @@ async function logQueueWaitReasons() {
   if (state.queued) log("info","bmailer_queue_wait",state);
 }
 
+async function recoverInterruptedSends() {
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query<{ run_id: string; count: number }>(`WITH interrupted AS (
+      UPDATE tottyn_mail.bulk_recipients
+      SET status='review',message='Delivery outcome is unknown after a worker interruption. Verify before retrying.',lease=NULL
+      WHERE status='sending' AND heartbeat_at<now()-interval '10 minutes' RETURNING run_id,ledger_send_id
+    ), ledger AS (
+      UPDATE tottyn_mail.sends s
+      SET status='unknown',outcome='unknown',message='Delivery outcome is unknown after a worker interruption.',finalized_at=clock_timestamp()
+      FROM interrupted i WHERE s.id=i.ledger_send_id
+    )
+    SELECT run_id,count(*)::int AS count FROM interrupted GROUP BY run_id ORDER BY run_id`);
+    for (const { run_id, count } of rows) {
+      await client.query("UPDATE tottyn_mail.bulk_runs SET failed_count=failed_count+$2,updated_at=now() WHERE id=$1", [run_id, count]);
+      await notifyBulkProgress(client, run_id);
+    }
+    await client.query("COMMIT");
+    return rows.reduce((total, run) => total + run.count, 0);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function runBulkMailQueue(signal: AbortSignal) {
   if (!mailboxKey()) { log("info","bulk_mail_worker_disabled",{reason:"mailbox_key_unavailable"}); return; }
   log("info","bulk_mail_worker_started",{workers:4,providerIntervalDefaultMs:Number(process.env.BMAILER_INTERVAL_DEFAULT_MS??1000)});
   const worker = async () => { while(!signal.aborted) {
     try {
-      const recovered = await postgres.query(`WITH interrupted AS (
-        UPDATE tottyn_mail.bulk_recipients SET status='review',message='Delivery outcome is unknown after a worker interruption. Verify before retrying.',lease=NULL
-        WHERE status='sending' AND heartbeat_at<now()-interval '10 minutes' RETURNING ledger_send_id
-      ) UPDATE tottyn_mail.sends s SET status='unknown',outcome='unknown',message='Delivery outcome is unknown after a worker interruption.',finalized_at=clock_timestamp()
-        FROM interrupted i WHERE s.id=i.ledger_send_id RETURNING s.id`);
-      if (recovered.rowCount) log("error","bmailer_stale_jobs_recovered",{count:recovered.rowCount,staleAfterSeconds:600});
+      const recovered = await recoverInterruptedSends();
+      if (recovered) log("error","bmailer_stale_jobs_recovered",{count:recovered,staleAfterSeconds:600});
       const claimed=await claim();
       if (claimed) {
         const {job,lease}=claimed;

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { postgres } from "../services/connections.ts";
+import { readNotificationMetrics } from "../utils/notification-metrics.ts";
 import { session } from "./auth.ts";
 
 export const notificationsRouter = Router();
@@ -20,7 +21,7 @@ notificationsRouter.get("/", async (_req, res) => {
      LEFT JOIN tottyn_notifications.reads r ON r.notification_id=n.id AND r.user_id=$1
      ORDER BY n.id DESC LIMIT 30`, [res.locals.userId],
   );
-  return res.json(rows);
+  return res.json(rows.map((row) => ({ ...row, metrics: readNotificationMetrics(row.metrics) })));
 });
 
 notificationsRouter.post("/read", async (req, res) => {

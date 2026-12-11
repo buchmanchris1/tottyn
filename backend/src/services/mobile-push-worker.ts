@@ -3,6 +3,7 @@ import { setTimeout } from "node:timers/promises";
 import { postgres } from "./connections.ts";
 import { sendNativePush, type PushMessage } from "./native-push.ts";
 import { log } from "../utils/logger.ts";
+import { readNotificationMetrics } from "../utils/notification-metrics.ts";
 
 interface Delivery {
   notification_id: string;
@@ -13,7 +14,7 @@ interface Delivery {
   kind: string;
   title: string | null;
   message: string;
-  metrics: [label: string, value: string | number][] | null;
+  metrics: unknown;
   href: string;
   platform: "android" | "ios";
   push_token: string | null;
@@ -32,7 +33,8 @@ function pushMessage(job: Delivery): PushMessage {
     title = job.kind === "error" ? "Scraping failed" : scraperTitles[event] ?? title;
     if (event === "finished" && job.kind === "warning") title = "Scraping finished with issues";
   }
-  const details = job.metrics?.map(([label, value]) => label + ": " + value).join(" ? ");
+  const details = readNotificationMetrics(job.metrics)
+    .map(([label, value]) => `${label}: ${value}`).join(" · ");
   const destination = /^\/[a-z0-9/-]*$/.test(job.href) && !job.href.startsWith("//")
     ? job.href : "/";
   return {

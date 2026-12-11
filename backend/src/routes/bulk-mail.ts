@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres, redis } from "../services/connections.ts";
+import { bulkRecipientCounts, notifyBulkMail } from "../services/bulk-mail-notifications.ts";
 import { mailboxKey } from "../services/mailboxes.ts";
 import { session } from "./auth.ts";
 
@@ -179,7 +180,9 @@ bulkMailRouter.post("/run", async (req, res) => {
       await client.query(`INSERT INTO tottyn_mail.bulk_recipients(run_id,lead_serial_number,account_id,recipient,campaign_index,sender_name,subject,body) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[runId,lead.serial_number,account.id,email,campaignIndex,sender.name,subj,body]);
       campaignUsed++;
     }
-    await client.query("INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href,metrics) VALUES($1,'info',$2,$3,'/bmailers/mailbox',$4)",[ `bmailer:${runId}:started`,"Bulk email started",`${target} emails are being sent from the lead pool.`,JSON.stringify({target}) ]);
+    await notifyBulkMail(client, runId, "started", "Campaign started", "info", [
+      ["Emails", target], ["Status", "Sending"],
+    ]);
     await client.query("COMMIT");
     res.status(202).json({ id: runId, target, capped: target < requested });
   } catch (error) { await client.query("ROLLBACK"); throw error; }
@@ -189,13 +192,43 @@ bulkMailRouter.post("/run", async (req, res) => {
 bulkMailRouter.patch("/run/:id", async (req,res) => {
   const { action }=req.body??{};
   if (!['pause','resume','cancel'].includes(action)) return fail(res,400,"Invalid campaign action.");
-  const state=action==='pause'?'paused':action==='resume'?'running':'cancelled';
-  const {rowCount}=await postgres.query(`UPDATE tottyn_mail.bulk_runs SET status=$2, finished_at=CASE WHEN $2='cancelled' THEN now() ELSE finished_at END WHERE id=$1 AND status IN ('running','paused')`,[req.params.id,state]);
-  if (!rowCount) return fail(res,409,"The campaign is no longer active.");
-  if (action==='cancel') await postgres.query("UPDATE tottyn_mail.bulk_recipients SET status='cancelled' WHERE run_id=$1 AND status='queued'",[req.params.id]);
-  const verb=action==='pause'?'paused':action==='resume'?'resumed':'cancelled';
-  await postgres.query(`INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href) VALUES($1,'info',$2,$3,'/bmailers/mailbox') ON CONFLICT(event_key) DO NOTHING`,[`bmailer:${req.params.id}:${action}:${Date.now()}`,`Campaign ${verb}`,`Bulk email campaign ${verb}.`]);
-  res.sendStatus(204);
+  const runId = req.params.id;
+  const state = action === "pause" ? "paused" : action === "resume" ? "running" : "cancelled";
+  const client = await postgres.connect();
+  try {
+    await client.query("BEGIN");
+    const { rowCount } = await client.query(
+      `UPDATE tottyn_mail.bulk_runs SET status=$2,
+       finished_at=CASE WHEN $2='cancelled' THEN clock_timestamp() ELSE finished_at END
+       WHERE id=$1 AND status IN ('running','paused')`, [runId, state],
+    );
+    if (!rowCount) {
+      await client.query("ROLLBACK");
+      return fail(res, 409, "The campaign is no longer active.");
+    }
+    if (action === "cancel") {
+      await client.query("UPDATE tottyn_mail.bulk_recipients SET status='cancelled' WHERE run_id=$1 AND status='queued'", [runId]);
+    }
+    const { sent, review, cancelled, queued, sending } = await bulkRecipientCounts(client, runId);
+    const event = `${action}:${randomUUID()}`;
+    if (action === "cancel") {
+      await notifyBulkMail(client, runId, event, "Campaign cancelled", "warning", [
+        ["Sent", sent], ["Not sent", cancelled], ["Needs review", review],
+        ...(sending ? [["In progress", sending] as [string, number]] : []),
+      ]);
+    } else {
+      const paused = action === "pause";
+      await notifyBulkMail(client, runId, event, paused ? "Campaign paused" : "Campaign resumed",
+        paused ? "warning" : "info", [["Remaining", queued + sending], ["Sent", sent]]);
+    }
+    await client.query("COMMIT");
+    res.sendStatus(204);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 
 bulkMailRouter.post("/review/:id/retry", async(req,res)=>{
