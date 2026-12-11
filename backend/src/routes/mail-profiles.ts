@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres } from "../services/connections.ts";
 import { cleanText } from "../services/identity.ts";
+import { sanitizeTemplateHtml } from "../services/template-html.ts";
 import { session } from "./auth.ts";
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -91,7 +92,9 @@ mailProfilesRouter.put("/:category", async (req, res) => {
         const body = cleanText(input.body, 40000);
         const fields = definedFields(body, input.fields);
         if (!body || !fields) return fail(res, 422, "Check the template content and field definitions.");
-        content = { body, fields };
+        const bodyHtml = input.bodyHtml === undefined ? undefined : sanitizeTemplateHtml(input.bodyHtml);
+        if (bodyHtml === null) return fail(res, 422, "Check the formatted template content.");
+        content = { body, fields, bodyHtml };
       }
       if (category === "subjects") {
         const subject = cleanText(input.subject, 78);

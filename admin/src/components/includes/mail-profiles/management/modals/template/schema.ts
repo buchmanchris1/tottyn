@@ -36,6 +36,7 @@ export const templateSchema = z
     name: z.string().trim().min(1, "Enter a template name."),
     fields: z.array(templateFieldSchema),
     body: z.string().trim().min(1, "Enter the email content."),
+    bodyHtml: z.string().optional(),
   })
   .superRefine(({ fields, body }, context) => {
     const keys = new Set<string>();

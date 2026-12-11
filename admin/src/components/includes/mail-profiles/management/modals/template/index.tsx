@@ -38,6 +38,7 @@ export default function TemplateDialog({
     register,
     control,
     handleSubmit,
+    setValue,
     setError,
     formState: { isSubmitting, errors },
   } = form;
@@ -117,10 +118,14 @@ export default function TemplateDialog({
               render={({ field }) => (
                 <TemplateEditor
                   initialText={initialValues?.body ?? ""}
+                  initialHtml={initialValues?.bodyHtml}
                   fields={confirmedFields}
                   disabled={isSubmitting}
                   invalid={Boolean(errors.body)}
-                  onChange={field.onChange}
+                  onChange={(body, bodyHtml) => {
+                    field.onChange(body);
+                    setValue("bodyHtml", bodyHtml);
+                  }}
                 />
               )}
             />

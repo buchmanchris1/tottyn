@@ -9,14 +9,16 @@ import { ParagraphIndent } from "./paragraph-indent";
 
 interface TemplateEditorProps {
   initialText: string;
+  initialHtml?: string;
   fields: { key: string; label: string }[];
   disabled?: boolean;
   invalid: boolean;
-  onChange: (text: string) => void;
+  onChange: (text: string, html: string) => void;
 }
 
 export default function TemplateEditor({
   initialText,
+  initialHtml,
   fields,
   disabled,
   invalid,
@@ -33,7 +35,7 @@ export default function TemplateEditor({
       ParagraphIndent,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
     ],
-    content: {
+    content: initialHtml ?? {
       type: "doc",
       content: initialText.split("\n").map((line) => ({
         type: "paragraph",
@@ -50,7 +52,7 @@ export default function TemplateEditor({
       },
     },
     onUpdate: ({ editor }) =>
-      onChange(editor.getText({ blockSeparator: "\n" })),
+      onChange(editor.getText({ blockSeparator: "\n" }), editor.getHTML()),
   });
 
   return (
