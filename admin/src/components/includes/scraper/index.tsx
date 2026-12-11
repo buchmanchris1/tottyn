@@ -29,9 +29,9 @@ interface Snapshot {
 }
 
 const actions = {
-  start: { label: "Start Scraping", description: "Look up this workbook’s serial numbers and add verified owner contacts to the Leads Pool." },
-  stop: { label: "Stop Scraping", description: "Let the current lookup finish, then pause the batch." },
-  resume: { label: "Resume Scraping", description: "Continue with the remaining serial numbers." },
+  start: { title: "Start scraping?", label: "Start", description: "Look up serial numbers and add verified contacts to the lead pool." },
+  stop: { title: "Pause scraping?", label: "Pause", description: "Pause after the current lookup completes." },
+  resume: { title: "Resume scraping?", label: "Resume", description: "Continue scraping the remaining serial numbers." },
 };
 type Action = keyof typeof actions;
 
@@ -115,7 +115,7 @@ export default function ScraperWorkspace() {
         open
         pending={changing}
         onOpenChange={(open) => { if (!open) setConfirmation(undefined); }}
-        title={`Are you sure you want to ${confirmation} scraping?`}
+        title={actions[confirmation].title}
         description={actions[confirmation].description}
         confirmLabel={actions[confirmation].label}
         confirmVariant={confirmation === "stop" ? "destructive" : "default"}

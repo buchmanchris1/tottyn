@@ -72,8 +72,8 @@ export default function BmailerResetButton({ allowed, onReset }: { allowed: bool
       {loading && <Spinner className="absolute" aria-hidden="true" />}
     </Button>
     {confirmation && <ConfirmationDialog open onOpenChange={(open) => { if (!open) setConfirmation(undefined); }}
-      title="Reset this bulk run?"
-      description="Pause sending before resetting. This clears the bulk run results, campaign review items, and BMailer notifications. The mailbox daily quota is preserved."
+      title="Reset bulk mailing?"
+      description="Clear bulk mailing data and notifications while preserving mailbox quotas."
       confirmLabel={seconds ? `Reset (${seconds}s)` : "Reset"} confirmVariant="destructive"
       confirmDisabled={!allowed || seconds > 0} pending={flushing} onConfirm={() => void reset()} />}
   </>;

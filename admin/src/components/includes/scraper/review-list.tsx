@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { IoCheckmarkCircle, IoCloseCircle, IoRefresh } from "react-icons/io5";
+import ConfirmationDialog from "@/components/common/confirmation-dialog";
 import TablePagination from "@/components/common/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -29,6 +30,7 @@ export default function ReviewList({ batchId, records, onUpdate }: {
   const [page, setPage] = useState(0);
   const [pending, setPending] = useState<{ serial: string; action: Action }>();
   const [editing, setEditing] = useState<string>();
+  const [rejecting, setRejecting] = useState<{ serial: string; row: HTMLElement | null }>();
   const [draft, setDraft] = useState<Partial<ReviewContact>>();
   const preview = useRef(0);
   const acceptRow = useRef<HTMLElement | null>(null);
@@ -73,6 +75,7 @@ export default function ReviewList({ batchId, records, onUpdate }: {
       }
       if (finished) setResolved((previous) => [...previous, serialNumber]);
       if (action === "accept") setEditing(undefined);
+      if (action === "reject") setRejecting(undefined);
       onUpdate();
       if (result?.outcome === "failed") toast.error(result.reason);
       else toast.success(result?.reason ?? (action === "accept" ? "Lead added to the pool." : "Record rejected."));
@@ -112,6 +115,7 @@ export default function ReviewList({ batchId, records, onUpdate }: {
                       onClick={(event) => {
                         const row = event.currentTarget.closest("li");
                         if (id === "accept") void openAccept(serialNumber, row);
+                        else if (id === "reject") setRejecting({ serial: serialNumber, row });
                         else void handle(id, serialNumber, row);
                       }}
                     >
@@ -127,6 +131,15 @@ export default function ReviewList({ batchId, records, onUpdate }: {
           <TablePagination page={visible} pageSize={pageSize} total={awaitingReview.length} onPageChange={setPage} />
         </>
       ) : <p className="border-t border-gray-100 px-5 py-4 text-sm text-gray-500 sm:px-6 dark:border-gray-800 dark:text-gray-400">No records awaiting review.</p>}
+      {rejecting && <ConfirmationDialog
+        open
+        onOpenChange={(open) => { if (!open) setRejecting(undefined); }}
+        title="Reject lead?"
+        description="Are you sure you want to delete this lead entirely?"
+        confirmLabel="Reject"
+        pending={pending?.action === "reject"}
+        onConfirm={() => void handle("reject", rejecting.serial, rejecting.row)}
+      />}
       {editing && <AcceptReviewDialog serial={editing} draft={draft} saving={pending?.action === "accept"}
         onClose={() => { preview.current++; setEditing(undefined); }}
         onSave={(contact) => handle("accept", editing, acceptRow.current, contact)}

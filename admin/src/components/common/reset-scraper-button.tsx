@@ -67,10 +67,10 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
       {confirmation && <ConfirmationDialog
         open
         onOpenChange={(open) => { if (!open) setConfirmation(undefined); }}
-        title={scope === "leads" ? "Reset the lead pool?" : "Reset scraper data?"}
+        title={scope === "leads" ? "Reset lead pool?" : "Reset scraper?"}
         description={scope === "leads"
-          ? "This clears the lead pool, scraper batch and reviews, bulk mail run data, and scraper and BMailer notifications."
-          : "This clears the scraper batch, its pending reviews, and scraper notifications. Leads in the pool are kept."}
+          ? "Permanently clear all leads, scraper data, and bulk mail history."
+          : "Clear scraper data and notifications without deleting saved leads."}
         confirmLabel={seconds ? `Reset (${seconds}s)` : "Reset"}
         confirmVariant="destructive"
         confirmDisabled={!allowed || seconds > 0}

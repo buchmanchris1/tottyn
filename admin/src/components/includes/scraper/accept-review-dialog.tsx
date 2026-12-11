@@ -29,7 +29,7 @@ export default function AcceptReviewDialog({ serial, draft, saving, onClose, onS
   const [invalidFields, setInvalidFields] = useState<string[]>([]);
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-      <FormDialogContent title="Accept Lead">
+      <FormDialogContent title="Accept lead?">
         <form className="mt-5 space-y-5" noValidate onSubmit={async (event) => {
           event.preventDefault();
           if (!draft || saving) return;
@@ -39,6 +39,7 @@ export default function AcceptReviewDialog({ serial, draft, saving, onClose, onS
           setInvalidFields(invalid);
           shakeInvalidInputs(Array.from(form.querySelectorAll("input")).filter(({ name }) => invalid.includes(name)));
         }}>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Are you sure you want to add this lead to the lead pool?</p>
           <div className="space-y-2">
             <label htmlFor="review-serial" className="block text-sm font-medium">Serial Number</label>
             <Input id="review-serial" value={serial} readOnly />
@@ -62,9 +63,9 @@ export default function AcceptReviewDialog({ serial, draft, saving, onClose, onS
             </div>
           ) : <Spinner aria-label="Loading correspondent details" />}
           <DialogFooter variant="form">
-            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={!draft || saving} aria-busy={saving} aria-label={saving ? "Saving lead" : undefined} className="relative">
-              <span className={saving ? "invisible" : undefined}>Accept Lead</span>
+            <Button type="button" variant="outline" className="w-full sm:w-40" disabled={saving} onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={!draft || saving} aria-busy={saving} aria-label={saving ? "Accept" : undefined} className="relative w-full sm:w-40">
+              <span className={saving ? "invisible" : undefined}>Accept</span>
               {saving && <Spinner className="absolute" aria-hidden="true" />}
             </Button>
           </DialogFooter>

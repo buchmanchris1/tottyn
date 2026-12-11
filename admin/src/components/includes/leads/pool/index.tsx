@@ -259,9 +259,9 @@ export default function LeadsPool() {
     </ComponentCard>
       )}
       <ConfirmationDialog open={!!importDraft} onOpenChange={(open) => { if (!open && !uploading) setImportDraft(undefined); }}
-        title="Add leads to the pool?"
-        description={importDraft ? `Add ${importDraft.leads.length} lead rows from ${importDraft.fileName}? Each row needs a serial number, correspondent name, and at least one valid email. Existing serial numbers are left unchanged; the import is all-or-nothing.` : ""}
-        confirmLabel="Add Leads" confirmVariant="default" onConfirm={() => void confirmImport()} pending={uploading} />
+        title="Add leads?"
+        description={importDraft ? `Import ${importDraft.leads.length} leads from ${importDraft.fileName}, skipping existing serial numbers.` : ""}
+        confirmLabel="Add" confirmVariant="default" onConfirm={() => void confirmImport()} pending={uploading} />
     </div>
   );
 }

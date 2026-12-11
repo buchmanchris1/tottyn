@@ -54,7 +54,7 @@ export default function ConfirmationDialog({
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
         </div>
-        <DialogFooter className="*:w-full sm:max-md:flex-col-reverse md:*:w-40">
+        <DialogFooter variant="form" className="*:w-full sm:*:w-40">
           <DialogClose render={<Button variant="outline" disabled={pending}>Cancel</Button>} />
           <Button variant={confirmVariant} onClick={onConfirm} disabled={pending || confirmDisabled}
             aria-busy={pending} aria-label={pending ? confirmLabel : undefined} className="relative">
