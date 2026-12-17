@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import type { ApexOptions } from "apexcharts";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { stages, type Counts } from "./simulation";
 import type { ReactNode } from "react";
 
 const workflowNodes = [
@@ -28,18 +28,24 @@ const workflowNodes = [
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
-const labels = [
-  "Queued",
-  "Accepted",
-  "Delivered",
-  "Bounced",
-  "Failed",
-  "Unsubscribed",
-] as const;
+const labels = stages.map((stage) =>
+  stage === "accepted"
+    ? "SMTP accepted"
+    : stage[0].toUpperCase() + stage.slice(1),
+);
 const options: ApexOptions = {
   chart: { fontFamily: "Outfit, sans-serif", sparkline: { enabled: true } },
   labels: [...labels],
-  colors: ["#98a2b3", "#465fff", "#00d66f", "#ff8904", "#fb2c36", "#bf79f9"],
+  colors: [
+    "#98a2b3",
+    "#ffb900",
+    "#465fff",
+    "#00d66f",
+    "#fb2c36",
+    "#ff8904",
+    "#bf79f9",
+    "#667085",
+  ],
   stroke: { width: 0 },
   legend: { show: false },
   dataLabels: { enabled: false },
@@ -47,90 +53,36 @@ const options: ApexOptions = {
   plotOptions: { pie: { expandOnClick: false, donut: { size: "72%" } } },
 };
 
-function CampaignTimer({
-  elapsedMs,
-  live,
-}: {
-  elapsedMs: number;
-  live: boolean;
-}) {
-  const [additionalMs, setAdditionalMs] = useState(0);
-  useEffect(() => {
-    if (!live) return;
-    const anchor = performance.now();
-    const timer = window.setInterval(
-      () => setAdditionalMs(performance.now() - anchor),
-      250,
-    );
-    return () => window.clearInterval(timer);
-  }, [live]);
-
-  const time = Math.floor((elapsedMs + additionalMs) / 1000);
-
-  const display = [
-    Math.floor(time / 3600),
-    Math.floor(time / 60) % 60,
-    time % 60,
-  ]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
-  return (
-    <p
-      role="timer"
-      title="Active campaign time, excluding pauses"
-      aria-label={`Active campaign time ${display}`}
-      className="text-center text-sm whitespace-nowrap text-gray-500 tabular-nums dark:text-gray-400"
-    >
-      {display}
-    </p>
-  );
-}
-
 interface CampaignProgressCardProps {
-  statuses: Record<Lowercase<(typeof labels)[number]>, number>;
-  target: number;
-  campaignType?: "live" | "existing";
-  campaignTargets?: number[];
-  running: boolean;
+  statuses: Counts;
+  running?: boolean;
   paused?: boolean;
-  elapsedMs?: number;
-  onSetup: () => void;
-  onStop: () => void;
   canStart?: boolean;
-  pending: boolean;
-  resetAction?: ReactNode;
+  onAction?: () => void;
+  resetAction: ReactNode;
+  title?: string;
 }
 
 export default function CampaignProgressCard({
-  target,
-  campaignType,
-  campaignTargets = [],
   statuses,
-  running,
+  running = false,
   paused = false,
-  elapsedMs = 0,
-  onSetup,
-  onStop,
-  canStart = true,
-  pending,
+  canStart = false,
+  onAction,
   resetAction,
+  title = "Send Bulk Email",
 }: CampaignProgressCardProps) {
-  const series = [
-    statuses.queued,
-    statuses.accepted,
-    statuses.delivered,
-    statuses.bounced,
-    statuses.failed,
-    statuses.unsubscribed,
-  ];
+  const series = stages.map((stage) => statuses[stage]);
   const total = series.reduce((sum, count) => sum + count, 0);
   const dots = [
     "bg-gray-400",
+    "bg-amber-400",
     "bg-brand-500",
     "bg-green-500",
-    "bg-orange-400",
     "bg-red-500",
+    "bg-orange-400",
     "bg-purple-400",
+    "bg-gray-500",
   ];
   const stats = labels.map((label, i) => ({
     label,
@@ -140,17 +92,17 @@ export default function CampaignProgressCard({
 
   return (
     <ComponentCard
-      title="Send Bulk Email"
+      title={title}
       variant="metric"
       action={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <TextButton
             type="button"
             variant="black"
             className="w-22"
-            pending={pending}
-            disabled={!running && !canStart}
-            onClick={running || paused ? onStop : onSetup}
+            pending={false}
+            disabled={!running && !paused && !canStart}
+            onClick={onAction}
           >
             {running ? "Pause" : paused ? "Resume" : "Start"}
           </TextButton>
@@ -178,58 +130,20 @@ export default function CampaignProgressCard({
             <p className="text-heading-five font-semibold text-gray-800 tabular-nums dark:text-white/90">
               {total.toLocaleString("en")}
             </p>
-            {running || paused ? (
-              <CampaignTimer
-                key={`${elapsedMs}:${running}`}
-                elapsedMs={elapsedMs}
-                live={running}
-              />
-            ) : (
-              <span className="text-sm text-gray-500 dark:text-gray-400">
-                Recipients
-              </span>
-            )}
+            <span className="text-sm text-gray-500 dark:text-gray-400">
+              Recipients
+            </span>
           </div>
         </div>
       </div>
-      {campaignType && (
-        <div className="flex justify-end">
-          <div className="flex w-fit flex-col items-start gap-1 text-sm text-gray-500 dark:text-gray-400">
-            <p>
-              Automation type{" "}
-              <strong className="ms-1 font-semibold text-gray-800 dark:text-gray-100">
-                {campaignType === "live"
-                  ? "Single Bulking"
-                  : "Multiple Bulking"}
-              </strong>
-            </p>
-            {campaignType === "live" ? (
-              <p>
-                Target{" "}
-                <strong className="ms-1 font-semibold text-gray-800 tabular-nums dark:text-gray-100">
-                  {(campaignTargets[0] ?? target).toLocaleString("en")}
-                </strong>
-              </p>
-            ) : (
-              campaignTargets.map((campaignTarget, index) => (
-                <p key={index}>
-                  Campaign {index + 1} Target{" "}
-                  <strong className="ms-1 font-semibold text-gray-800 tabular-nums dark:text-gray-100">
-                    {campaignTarget.toLocaleString("en")}
-                  </strong>
-                </p>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-      <h4 className="font-medium text-gray-800 dark:text-white/90">
-        Latest campaign
-      </h4>
-      <dl className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
+      <p className="text-sm text-gray-500 dark:text-gray-400">
+        SMTP accepted means the server took the message. Delivered requires a
+        separate delivery confirmation.
+      </p>
+      <dl className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
         {stats.map(({ label, value, dot }) => (
           <Card key={label} variant="stat" size="sm">
-            <dt className="flex items-center gap-2 text-sm font-medium text-gray-500 dark:text-gray-400">
+            <dt className="flex items-center gap-2 text-sm font-medium wrap-anywhere text-gray-500 dark:text-gray-400">
               {dot && (
                 <span
                   aria-hidden

@@ -2,6 +2,7 @@ import type { Redis } from "ioredis";
 import { load, type CheerioAPI } from "cheerio";
 
 type Lead = {
+  source?: "public_record" | "manual_review";
   serialNumber: string;
   correspondentName: string;
   correspondentEmail: string;
@@ -79,7 +80,7 @@ export function classifyCase(html: string, serial: string): LookupResult {
   if (!emails.length) return review(hasAttorneyEmail
     ? "Correspondent email is missing. Check the email listed in the attorney section."
     : "No valid correspondent email was found.", draft);
-  return { state: "matched", lead: { serialNumber: serial, ...draft } };
+  return { state: "matched", lead: { serialNumber: serial, ...draft, source: "public_record" } };
 }
 
 export async function lookupCase(redis: Redis, serial: string): Promise<LookupResult> {

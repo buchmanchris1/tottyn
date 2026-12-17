@@ -19,6 +19,11 @@ import MailInfrastructureSkeleton from "./skeleton";
 import SendingSettings from "./sending-settings";
 import ServerApis, { type ServerApi } from "./server-apis";
 
+type ServerSettings = MailboxData["settings"] & {
+  audit: { action: string; actorId: string; serverId: string | null; changedAt: string;
+    settings: MailboxData["settings"] | null }[];
+};
+
 const testing = { label: "Testing", color: "warning" } as const;
 const statuses = {
   queued: testing,
@@ -29,7 +34,7 @@ const statuses = {
 } as const;
 
 export default function SmtpAccounts() {
-  const [data, setData] = useState<MailboxData & { servers: ServerApi[]; serverSettings: MailboxData["settings"] }>();
+  const [data, setData] = useState<MailboxData & { servers: ServerApi[]; serverSettings: ServerSettings }>();
   const [unavailable, setUnavailable] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [editor, setEditor] = useState<{ account?: Mailbox }>();
@@ -45,10 +50,14 @@ export default function SmtpAccounts() {
       try {
         const [snapshot, serverSettings, servers] = await Promise.all([
           mailboxRequest<MailboxData>("", "GET", undefined, controller.signal),
-          mailboxRequest<MailboxData["settings"]>("/server/settings", "GET", undefined, controller.signal),
+          mailboxRequest<ServerSettings>("/server/settings", "GET", undefined, controller.signal),
           mailboxRequest<ServerApi[]>("/server", "GET", undefined, controller.signal),
         ]);
         if (controller.signal.aborted) return;
+        if (!Array.isArray(serverSettings.audit) || !Array.isArray(servers) ||
+          servers.some(server => server.reserved == null || server.remaining == null)) {
+          throw new Error("Incomplete server settings.");
+        }
         setData({ ...snapshot, servers, serverSettings });
         setUnavailable(false);
         if (snapshot.accounts.some(({ status }) => status === "queued" || status === "sending")) {
@@ -132,6 +141,20 @@ export default function SmtpAccounts() {
       <ServerApis servers={data.servers} reload={reload} />
       <SendingSettings settings={data.settings} mailboxCount={data.accounts.length} onSaved={reload} />
       <SendingSettings server settings={data.serverSettings} mailboxCount={data.servers.length} onSaved={reload} />
+      <details className="rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
+        <summary className="cursor-pointer font-semibold">Server configuration history</summary>
+        {!data.serverSettings.audit.length && <p className="mt-4">No changes recorded.</p>}
+        <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-800">
+          {data.serverSettings.audit.map((entry, index) => (
+            <li key={index} className="flex flex-wrap justify-between gap-2 py-3 wrap-anywhere">
+              <span className="capitalize">{entry.action} · {entry.serverId ?? "Server settings"}</span>
+              {entry.settings && <span>Limit {entry.settings.dailyLimit} · Cooldown {entry.settings.cooldownMin}–{entry.settings.cooldownMax}s</span>}
+              <span>Developer {entry.actorId}</span>
+              <time dateTime={entry.changedAt}>{new Date(entry.changedAt).toLocaleString()}</time>
+            </li>
+          ))}
+        </ul>
+      </details>
       {editor && <AccountDialog account={editor.account} onClose={() => setEditor(undefined)}
         onSaved={() => { setEditor(undefined); reload(); }} />}
       {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(undefined); }}

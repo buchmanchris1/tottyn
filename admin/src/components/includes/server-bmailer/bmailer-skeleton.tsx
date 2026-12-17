@@ -21,15 +21,15 @@ export default function BmailerSkeleton() {
     >
       <ComponentCard title="Server Quota" variant="metric">
         <div className={`h-11 w-full ${bar}`} />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {Array.from({ length: 6 }, (_, index) => (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+          {Array.from({ length: 12 }, (_, index) => (
             <StatSkeleton key={index} />
           ))}
         </div>
       </ComponentCard>
 
       <ComponentCard
-        title="Send Bulk Email"
+        title="Latest server campaign"
         variant="metric"
         action={
           <div className="flex gap-2">
@@ -49,8 +49,8 @@ export default function BmailerSkeleton() {
           </div>
         </div>
         <div className={`h-5 w-32 ${bar}`} />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
-          {Array.from({ length: 6 }, (_, index) => (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {Array.from({ length: 8 }, (_, index) => (
             <StatSkeleton key={index} />
           ))}
         </div>

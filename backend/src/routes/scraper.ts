@@ -41,7 +41,9 @@ scraperRouter.get("/leads", async (_req, res) => {
        'correspondentEmails', contact.emails,
        'correspondentPhone', details->'correspondentPhone',
        'correspondentAddress', details->'correspondentAddress',
-       'source', details->'source',
+       'source', coalesce(details->>'source','unknown'),
+       'serverEligibility', (SELECT jsonb_object_agg(email, tottyn_mail.server_recipient_eligibility(email))
+         FROM jsonb_array_elements_text(contact.emails) AS email WHERE email IS NOT NULL),
        'emailProvider', email_provider,
        'emailProviders', ARRAY(
          SELECT DISTINCT tottyn_scraper.email_provider_for(email)
@@ -220,7 +222,7 @@ scraperRouter.patch("/review", async (req, res) => {
     if (fields.length) {
       return fail(res, 422, "Enter a name and at least one valid email address.", fields);
     }
-    lead = { serialNumber, correspondentName, correspondentEmail: correspondentEmails[0],
+    lead = { source: "manual_review", serialNumber, correspondentName, correspondentEmail: correspondentEmails[0],
       correspondentEmails, correspondentPhone: correspondentPhone || null, correspondentAddress };
   }
   const resolved = await postgres.query(

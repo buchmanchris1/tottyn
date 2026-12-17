@@ -31,6 +31,7 @@ mailboxesRouter.use(async (req, res, next) => {
   if (!["Admin", "Developer", "Tester"].includes(active.role))
     return fail(res, 403, "Access is not permitted.");
   res.locals.role = active.role;
+  res.locals.actorId = active.id;
   next();
 });
 

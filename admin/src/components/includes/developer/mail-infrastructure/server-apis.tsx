@@ -27,6 +27,14 @@ export type ServerApi = {
   checkedAt: string | null;
   dailyLimit: number;
   usedToday: number;
+  authentication:
+    "untested" | "unconfigured" | "unverified" | "authenticated" | "failed";
+  diagnosticError: string | null;
+  availability: "untested" | "available" | "unavailable" | "stale";
+  reserved: number;
+  remaining: number;
+  lastUsageUpdate: string | null;
+  resetTimezone: string;
   deliveryAuthorized: boolean;
   deliveryTest: "unverified" | "verified";
   deliveryHold: string;
@@ -182,11 +190,19 @@ export default function ServerApis({
                         ? "Ready"
                         : "Not ready"}
                   </p>
+                  <p>Authentication · {server.authentication}</p>
+                  <p>Availability · {server.availability}</p>
+                  {server.diagnosticError && (
+                    <p className="max-w-64 text-xs whitespace-normal text-red-600 dark:text-red-400">
+                      {server.diagnosticError}
+                    </p>
+                  )}
                   {server.checkedAt && (
                     <time
                       className="text-xs text-gray-500 dark:text-gray-400"
                       dateTime={server.checkedAt}
                     >
+                      Last checked ·{" "}
                       {new Date(server.checkedAt).toLocaleString()}
                     </time>
                   )}
@@ -216,14 +232,28 @@ export default function ServerApis({
             },
           },
           {
-            label: "Daily limit",
-            render: ({ id }) =>
-              records.get(id)?.dailyLimit?.toLocaleString() ?? "—",
-          },
-          {
-            label: "Used today",
-            render: ({ id }) =>
-              records.get(id)?.usedToday?.toLocaleString() ?? "—",
+            label: "Daily capacity",
+            render: ({ id }) => {
+              const server = records.get(id);
+              if (!server) return null;
+              return (
+                <div className="space-y-1">
+                  <p>Configured limit · {server.dailyLimit.toLocaleString()}</p>
+                  <p>Used today · {server.usedToday.toLocaleString()}</p>
+                  <p>Reserved · {server.reserved.toLocaleString()}</p>
+                  <p>Remaining · {server.remaining.toLocaleString()}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Reset · Midnight ({server.resetTimezone})
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Last update ·{" "}
+                    {server.lastUsageUpdate
+                      ? new Date(server.lastUsageUpdate).toLocaleString()
+                      : "No timestamp"}
+                  </p>
+                </div>
+              );
+            },
           },
         ]}
         renderExtraAction={({ id, name }) => (

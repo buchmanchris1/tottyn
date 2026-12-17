@@ -1,32 +1,112 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Tottyn Postfix API readiness check",
-    "version": "1.1.0",
+    "title": "Tottyn server diagnostics",
+    "version": "1.2.0",
     "description": "Read-only integration for Developer > Mail Infrastructure > Server APIs > Test. No message submission or delivery confirmation."
   },
-  "servers": [{"url": "https://mail.example.invalid/api"}],
+  "servers": [
+    {
+      "url": "https://mail.example.invalid/api"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
         "operationId": "checkApiHealth",
-        "description": "Read-only API liveness check. Return 204 without probing the mail queue or contacting a recipient. Do not redirect.",
+        "description": "Check API health. Read-only. No redirects, message submission or delivery verification. Return an empty 204 or the specified JSON object of at most 4096 bytes.",
         "security": [],
         "responses": {
-          "204": {"description": "Healthy."},
-          "503": {"description": "Unhealthy."}
+          "200": {
+            "description": "Validated probe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "healthy"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "204": {
+            "description": "Healthy."
+          },
+          "503": {
+            "description": "Unhealthy."
+          }
         }
       }
     },
     "/test": {
       "get": {
         "operationId": "checkPostfixReadiness",
-        "description": "Return 204 only when the API and its local Postfix dependency are ready. Return 503 otherwise. Never enqueue mail, contact recipients or reveal internal diagnostics. Do not redirect. Use Cache-Control no-store. Tottyn sends no credentials and checks only HTTP status. Only 204 indicates readiness. This check never authorizes delivery.",
-        "security": [],
+        "description": "Check local service readiness. A token is sent only to the backend-configured base URL. Return authenticated true only after validating it. Read-only. No redirects, message submission or delivery verification. Return an empty 204 or the specified JSON object of at most 4096 bytes.",
+        "security": [
+          {},
+          {
+            "diagnostics": []
+          }
+        ],
         "responses": {
-          "204": {"description": "Ready. No response body."},
-          "503": {"description": "Unavailable. No response body."}
+          "200": {
+            "description": "Validated probe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "authenticated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "204": {
+            "description": "Ready. No response body."
+          },
+          "503": {
+            "description": "Unavailable. No response body."
+          }
         }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "diagnostics": {
+        "type": "http",
+        "scheme": "bearer"
       }
     }
   }

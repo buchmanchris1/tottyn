@@ -213,7 +213,17 @@ export default function LeadsPool() {
                     >
                       {key === "correspondentEmail" ? (
                         (lead.correspondentEmails?.length ? lead.correspondentEmails : [lead.correspondentEmail])
-                          .map((email) => <span key={email} className="block wrap-anywhere">{email || "—"}</span>)
+                          .map((email) => (
+                            <span key={email} className="block wrap-anywhere">
+                              {email || "—"}
+                              <span className="block text-xs text-gray-500 dark:text-gray-400">
+                                {lead.source === "excel_upload" ? "Imported" : lead.source === "public_record" ? "Public record" : lead.source === "manual_review" ? "Manual review" : "Unknown source"}
+                                {" · "}
+                                {lead.serverEligibility?.[email] === "eligible" ? "Server authorization recorded" :
+                                  lead.serverEligibility?.[email] === "suppressed" ? "Suppressed" : "No server authorization"}
+                              </span>
+                            </span>
+                          ))
                       ) : key === "correspondentAddress" && lead[key] ? (
                         <span className="line-clamp-2 w-56 max-w-full wrap-anywhere whitespace-normal xl:w-auto" title={lead[key]}>
                           {lead[key]}
