@@ -9,8 +9,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { shakeInvalidForm } from "@/utils/shake-invalid-inputs";
 import { mailboxRequest, type MailboxSettings } from "./data";
 
-export default function SendingSettings({ settings, mailboxCount, onSaved }: {
-  settings: MailboxSettings; mailboxCount: number; onSaved: () => void;
+export default function SendingSettings({ settings, mailboxCount, onSaved, server = false }: {
+  server?: boolean; settings: MailboxSettings; mailboxCount: number; onSaved: () => void;
 }) {
   const [busy, setBusy] = useState<"limit" | "cooldown">();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -33,16 +33,18 @@ export default function SendingSettings({ settings, mailboxCount, onSaved }: {
     }
     setErrors((current) => ({ ...current, ...fieldErrors }));
     if (Object.keys(fieldErrors).length) {
+      toast.error(Object.values(fieldErrors)[0]);
       shakeInvalidForm(formElement);
       return;
     }
     setBusy(section);
     try {
-      await mailboxRequest("/settings", "PATCH", next);
+      await mailboxRequest(server ? "/server/settings" : "/settings", "PATCH", next);
       toast.success(section === "limit" ? "Sending limit saved." : "Cooldown range saved.");
       onSaved();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not save mailbox settings.";
+      const message = error instanceof Error ? error.message : "Could not save settings.";
+      toast.error(message);
       const field = section === "limit" ? "dailyLimit" : "cooldownMax";
       setErrors((current) => ({ ...current, [field]: message }));
       shakeInvalidForm(formElement);
@@ -50,11 +52,11 @@ export default function SendingSettings({ settings, mailboxCount, onSaved }: {
   }
   return (
     <div className="grid gap-6 md:grid-cols-2">
-      <ComponentCard title={<>Mailbox Sending Limit <span className="ms-1 inline-flex min-w-5 -translate-y-1 items-center justify-center rounded-full bg-orange-400 px-1.5 text-xs font-semibold text-gray-950 tabular-nums ring-2 ring-orange-400/20 dark:ring-orange-400/30">{(mailboxCount * settings.dailyLimit).toLocaleString()}<span className="sr-only"> total emails per day</span></span></>} variant="seamless">
+      <ComponentCard title={<>{server ? "Server" : "Mailbox"} Sending Limit <span className="ms-1 inline-flex min-w-5 -translate-y-1 items-center justify-center rounded-full bg-orange-400 px-1.5 text-xs font-semibold text-gray-950 tabular-nums ring-2 ring-orange-400/20 dark:ring-orange-400/30">{(mailboxCount * settings.dailyLimit).toLocaleString()}<span className="sr-only"> total emails per day</span></span></>} variant="seamless">
         <form className="space-y-5" noValidate onSubmit={(event) => void save(event, "limit")}>
           <Field data-invalid={Boolean(errors.dailyLimit)}>
-            <FieldLabel htmlFor="daily-limit" className="pointer-events-none opacity-0 max-md:sr-only">Daily limit per mailbox</FieldLabel>
-            <Input id="daily-limit" name="dailyLimit" type="number" required min={1} max={100000}
+            <FieldLabel htmlFor={server ? "server-daily-limit" : "daily-limit"} className="pointer-events-none opacity-0 max-md:sr-only">Daily limit per {server ? "API" : "mailbox"}</FieldLabel>
+            <Input id={server ? "server-daily-limit" : "daily-limit"} name="dailyLimit" type="number" required min={1} max={100000}
               defaultValue={settings.dailyLimit} disabled={Boolean(busy)} aria-invalid={Boolean(errors.dailyLimit)}
               onChange={() => setErrors((current) => ({ ...current, dailyLimit: "" }))} />
             <FieldError>{errors.dailyLimit}</FieldError>
@@ -64,19 +66,19 @@ export default function SendingSettings({ settings, mailboxCount, onSaved }: {
           </div>
         </form>
       </ComponentCard>
-      <ComponentCard title="Cooldown Range" variant="seamless">
+      <ComponentCard title={server ? "Server Cooldown Range" : "Cooldown Range"} variant="seamless">
         <form className="space-y-5" noValidate onSubmit={(event) => void save(event, "cooldown")}>
           <div className="grid grid-cols-2 gap-4">
             <Field data-invalid={Boolean(errors.cooldownMin)}>
-              <FieldLabel htmlFor="cooldown-min">Min (seconds)</FieldLabel>
-              <Input id="cooldown-min" name="cooldownMin" type="number" required min={30} max={90}
+              <FieldLabel htmlFor={server ? "server-cooldown-min" : "cooldown-min"}>Min (seconds)</FieldLabel>
+              <Input id={server ? "server-cooldown-min" : "cooldown-min"} name="cooldownMin" type="number" required min={30} max={90}
                 defaultValue={settings.cooldownMin} disabled={Boolean(busy)} aria-invalid={Boolean(errors.cooldownMin)}
                 onChange={() => setErrors((current) => ({ ...current, cooldownMin: "" }))} />
               <FieldError>{errors.cooldownMin}</FieldError>
             </Field>
             <Field data-invalid={Boolean(errors.cooldownMax)}>
-              <FieldLabel htmlFor="cooldown-max">Max (seconds)</FieldLabel>
-              <Input id="cooldown-max" name="cooldownMax" type="number" required min={30} max={90}
+              <FieldLabel htmlFor={server ? "server-cooldown-max" : "cooldown-max"}>Max (seconds)</FieldLabel>
+              <Input id={server ? "server-cooldown-max" : "cooldown-max"} name="cooldownMax" type="number" required min={30} max={90}
                 defaultValue={settings.cooldownMax} disabled={Boolean(busy)} aria-invalid={Boolean(errors.cooldownMax)}
                 onChange={() => setErrors((current) => ({ ...current, cooldownMax: "" }))} />
               <FieldError>{errors.cooldownMax}</FieldError>

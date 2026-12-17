@@ -1,0 +1,22 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tottyn Postfix API readiness check",
+    "version": "1.0.0",
+    "description": "Read-only integration for Developer > Mail Infrastructure > Server APIs > Test. No message submission or delivery confirmation."
+  },
+  "servers": [{"url": "https://mail.example.invalid/api"}],
+  "paths": {
+    "/test": {
+      "get": {
+        "operationId": "checkPostfixReadiness",
+        "description": "Return 204 only when the API and its local Postfix dependency are ready. Return 503 otherwise. Never enqueue mail, contact recipients or reveal internal diagnostics. Do not redirect. Use Cache-Control no-store. Tottyn sends no credentials and checks only HTTP status. A 200 response with a failure body would be counted as success.",
+        "security": [],
+        "responses": {
+          "204": {"description": "Ready. No response body."},
+          "503": {"description": "Unavailable. No response body."}
+        }
+      }
+    }
+  }
+}

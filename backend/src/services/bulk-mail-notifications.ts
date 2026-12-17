@@ -7,7 +7,7 @@ export async function notifyBulkMail(
 ) {
   await client.query(
     `INSERT INTO tottyn_notifications.items(event_key,kind,title,message,href,metrics)
-     VALUES($1,$2,$3,'','/bmailers/mailbox',$4) ON CONFLICT(event_key) DO NOTHING`,
+     VALUES($1,$2,$3,'','/bmailers/server',$4) ON CONFLICT(event_key) DO NOTHING`,
     [`bmailer:${runId}:${event}`, kind, title, JSON.stringify(metrics)],
   );
 }

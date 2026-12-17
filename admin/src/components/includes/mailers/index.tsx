@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import MailboxQuotaCard from "@/components/common/mailbox-quota-card";
+import QuotaCard from "@/components/common/quota-card";
 import ComponentCard from "@/components/common/component-card";
 import { Button } from "@/components/ui/button";
 import { mailboxRequest, type MailboxData } from "@/components/includes/developer/mail-infrastructure/data";
@@ -63,7 +63,7 @@ export default function MailerStats() {
             <Button variant="outline" onClick={() => { setFailed(false); setReload((value) => value + 1); }}>Retry</Button>
           </div>
         </ComponentCard>
-      ) : <MailboxQuotaCard sent={sent} limit={limit ?? 0} />}
+      ) : <QuotaCard sent={sent} limit={limit ?? 0} />}
       <MailCooldownCard
         remainingSeconds={cooldownRemaining}
         progress={cooldownDuration > 0 && cooldownRemaining > 0

@@ -14,8 +14,8 @@ function StatSkeleton() {
 
 export default function BmailerSkeleton() {
   return (
-    <div role="status" aria-label="Loading mailbox bulk mailer" className="space-y-6 motion-safe:animate-pulse">
-      <ComponentCard title="Mailbox Quota" variant="metric">
+    <div role="status" aria-label="Loading Server BMailer" className="space-y-6 motion-safe:animate-pulse">
+      <ComponentCard title="Server Quota" variant="metric">
         <div className="space-y-4">
           <div className="flex items-end justify-between gap-2">
             <div className={`h-8 w-28 ${bar}`} />

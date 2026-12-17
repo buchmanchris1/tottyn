@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { scraperNotificationsChanged } from "@/utils/scraper-client";
 
 async function resetRequest(method: "POST" | "DELETE", body?: object) {
-  const response = await fetch("/api/bmailers/mailboxes/reset", {
+  const response = await fetch("/api/bmailers/server/reset", {
     method,
     cache: "no-store",
     headers: { "Content-Type": "application/json" },
@@ -78,7 +78,7 @@ export default function BmailerResetButton({ allowed, onReset }: { allowed: bool
         setOpen(false);
       }}
       title="Reset bulk mailing?"
-      description="Clear bulk mailing data and notifications while preserving mailbox quotas."
+      description="Clear bulk mailing data and notifications while preserving server quotas."
       confirmLabel={seconds ? `Reset (${seconds}s)` : "Reset"} confirmVariant="destructive"
       preparing={!confirmation}
       confirmDisabled={!allowed || seconds > 0} pending={flushing} onConfirm={() => void reset()} />}

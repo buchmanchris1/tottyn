@@ -25,7 +25,7 @@ const serviceIcons: Readonly<Record<string, string>> = {
 
 function apiPath(service: string) {
   if (service === "mailboxes") return "/api/mailers/mailboxes";
-  if (service === "bmailers") return "/api/bmailers/mailboxes";
+  if (service === "bmailers") return "/api/bmailers/server";
   return `/api/${service}`;
 }
 

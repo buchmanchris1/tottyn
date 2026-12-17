@@ -7,7 +7,7 @@ import { createAuthRouter } from "./routes/auth.ts";
 import { usersRouter } from "./routes/users.ts";
 import { mailProfilesRouter } from "./routes/mail-profiles.ts";
 import { mailboxesRouter } from "./routes/mailboxes.ts";
-import { bulkMailRouter } from "./routes/bulk-mail.ts";
+import { serverBmailerRouter } from "./routes/server-bmailer.ts";
 import { scraperRouter } from "./routes/scraper.ts";
 import { notificationsRouter } from "./routes/notifications.ts";
 import { mobileDevicesRouter } from "./routes/mobile-devices.ts";
@@ -37,7 +37,7 @@ export function createApp(redis: Redis) {
   app.use("/api/users", serviceAvailability("users"), usersRouter);
   app.use("/api/scraper", serviceAvailability("scraper"), scraperRouter);
   app.use(["/api/mailers/mailboxes", "/api/mailboxes"], serviceAvailability("mailboxes"), mailboxesRouter);
-  app.use(["/api/bmailers/mailboxes", "/api/bmailers"], serviceAvailability("bmailers"), bulkMailRouter);
+  app.use("/api/bmailers/server", serviceAvailability("bmailers"), serverBmailerRouter);
   app.use("/api/mail-profiles", serviceAvailability("mail-profiles"), mailProfilesRouter);
   app.use("/api/notifications", serviceAvailability("notifications"), notificationsRouter);
   app.use("/api/mobile/registration", createRateLimiter(redis, { name: "mobile-registration", limit: 20 }));

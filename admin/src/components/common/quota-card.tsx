@@ -1,22 +1,24 @@
 import ComponentCard from "@/components/common/component-card";
 import { Progress } from "@/components/ui/progress-bar";
 
-interface MailboxQuotaCardProps {
+interface QuotaCardProps {
+  title?: string;
   sent: number;
   limit: number;
   showDailyLimit?: boolean;
 }
 
-export default function MailboxQuotaCard({
+export default function QuotaCard({
   sent,
   limit,
+  title = "Mailbox Quota",
   showDailyLimit = false,
-}: MailboxQuotaCardProps) {
+}: QuotaCardProps) {
   const usage = limit > 0 ? (sent / limit) * 100 : 0;
   const remaining = Math.max(limit - sent, 0);
 
   return (
-    <ComponentCard title="Mailbox Quota" variant="metric">
+    <ComponentCard title={title} variant="metric">
       <div className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-heading-five font-semibold text-gray-800 tabular-nums dark:text-white/90">

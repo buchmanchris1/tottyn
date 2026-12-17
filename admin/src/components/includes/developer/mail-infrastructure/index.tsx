@@ -16,6 +16,7 @@ import AccountDialog from "./account-dialog";
 import { mailboxRequest, type Mailbox, type MailboxData } from "./data";
 import MailInfrastructureSkeleton from "./skeleton";
 import SendingSettings from "./sending-settings";
+import ServerApis, { type ServerApi } from "./server-apis";
 
 const testing = { label: "Testing", color: "warning" } as const;
 const statuses = {
@@ -27,7 +28,7 @@ const statuses = {
 } as const;
 
 export default function SmtpAccounts() {
-  const [data, setData] = useState<MailboxData>();
+  const [data, setData] = useState<MailboxData & { servers: ServerApi[]; serverSettings: MailboxData["settings"] }>();
   const [unavailable, setUnavailable] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [editor, setEditor] = useState<{ account?: Mailbox }>();
@@ -40,9 +41,13 @@ export default function SmtpAccounts() {
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const snapshot = await mailboxRequest<MailboxData>("", "GET", undefined, controller.signal);
+        const [snapshot, serverSettings, servers] = await Promise.all([
+          mailboxRequest<MailboxData>("", "GET", undefined, controller.signal),
+          mailboxRequest<MailboxData["settings"]>("/server/settings", "GET", undefined, controller.signal),
+          mailboxRequest<ServerApi[]>("/server", "GET", undefined, controller.signal),
+        ]);
         if (controller.signal.aborted) return;
-        setData(snapshot);
+        setData({ ...snapshot, servers, serverSettings });
         setUnavailable(false);
         if (snapshot.accounts.some(({ status }) => status === "queued" || status === "sending")) {
           timer = setTimeout(load, 4000);
@@ -111,7 +116,9 @@ export default function SmtpAccounts() {
         onEdit={(record) => setEditor({ account: record ? accounts.get(record.id) : undefined })}
         onDelete={(record) => setPendingDelete(accounts.get(record.id))}
       />
+      <ServerApis servers={data.servers} reload={reload} />
       <SendingSettings settings={data.settings} mailboxCount={data.accounts.length} onSaved={reload} />
+      <SendingSettings server settings={data.serverSettings} mailboxCount={data.servers.filter(s=>s.status==="passed").length} onSaved={reload} />
       {editor && <AccountDialog account={editor.account} onClose={() => setEditor(undefined)}
         onSaved={() => { setEditor(undefined); reload(); }} />}
       {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !busy) setPendingDelete(undefined); }}

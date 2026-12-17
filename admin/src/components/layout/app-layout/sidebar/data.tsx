@@ -39,7 +39,7 @@ export const navItems: NavItem[] = [
   {
     icon: <SendIcon size={20} className="size-6" />,
     key: "bmailers",
-    subItems: [{ key: "mailboxBMailer", path: "/bmailers/mailbox" }],
+    subItems: [{ key: "serverBMailer", path: "/bmailers/server" }],
     roles: ["Admin", "Tester"],
   },
   {

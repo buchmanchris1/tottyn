@@ -26,7 +26,7 @@ export const sidebarLabels = {
   mailers: "Mailers",
   mailboxMailer: "Mailbox Mailer",
   bmailers: "BMailers",
-  mailboxBMailer: "Mailbox BMailer",
+  serverBMailer: "Server BMailer",
   mailProfiles: "Mail Profiles",
   mailInfrastructure: "Mail Infrastructure",
   systemOperations: "System Operations",

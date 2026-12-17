@@ -1,3 +1,4 @@
+import { serverApis } from "./server-apis.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres } from "../services/connections.ts";
@@ -32,6 +33,8 @@ mailboxesRouter.use(async (req, res, next) => {
   res.locals.role = active.role;
   next();
 });
+
+mailboxesRouter.use("/server", serverApis);
 
 function requireRole(res: Response, roles: readonly string[]) {
   if (roles.includes(res.locals.role as string)) return true;

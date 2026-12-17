@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 
-import MailboxBMailerPage from "@/views/mailbox-bmailer-page";
+import ServerBMailerPage from "@/views/server-bmailer-page";
 import { requirePageRole } from "@/utils/auth-server";
 
 export const metadata: Metadata = {
-  title: "Mailbox BMailer | TOTTYN",
+  title: "Server BMailer | TOTTYN",
 };
 
-export default async function MailboxBMailer() {
+export default async function ServerBMailer() {
   await requirePageRole(["Admin", "Tester"]);
-  return <MailboxBMailerPage />;
+  return <ServerBMailerPage />;
 }
