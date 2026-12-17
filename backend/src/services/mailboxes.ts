@@ -38,11 +38,55 @@ export type MailSend = Mailbox & { job_id: string; recipient: string; sender_nam
 export class MailboxSendError extends Error {
   readonly disposition: "transient" | "permanent" | "unknown";
   readonly smtpCode?: number;
-  constructor(message: string, disposition: "transient" | "permanent" | "unknown", smtpCode?: number) {
+  readonly pauseCampaign: boolean;
+  constructor(message: string, disposition: "transient" | "permanent" | "unknown", smtpCode?: number, pauseCampaign = false) {
     super(message);
+    this.pauseCampaign = pauseCampaign;
     this.disposition = disposition;
     this.smtpCode = smtpCode;
   }
+}
+
+function classifySmtpFailure(error: unknown, test = false): MailboxSendError {
+  if (error instanceof MailboxSendError) return error;
+  const details = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  const { code, command } = details;
+  const status = Number(details.responseCode);
+  // Only expose numeric status codes. Provider replies can contain private data.
+  const enhanced = typeof details.response === "string"
+    ? details.response.match(/^\d{3}[ -]([45]\.\d{1,3}\.\d{1,3})\b/)?.[1] : undefined;
+  const hasStatus = Number.isInteger(status) && status >= 400 && status < 600;
+  const prefix = hasStatus ? `SMTP ${status}${enhanced ? " " + enhanced : ""}` : "SMTP";
+  if (code === "EABORT") {
+    return new MailboxSendError(`SMTP ${test ? "test" : "send"} exceeded the 90-second deadline. Delivery outcome is unknown. Verify before retrying.`, "unknown");
+  }
+  if (hasStatus && status < 500) {
+    const stage = command === "MAIL FROM" ? "sender verification" : command === "RCPT TO" ? "recipient verification"
+      : command === "DATA" ? "message submission" : code === "EAUTH" ? "authentication" : "delivery";
+    return new MailboxSendError(`${prefix} temporarily deferred ${stage}.`, "transient", status);
+  }
+  if (code === "EAUTH") {
+    return new MailboxSendError(`${prefix} authentication failed.`, "permanent", hasStatus ? status : undefined, true);
+  }
+  if (hasStatus || code === "EENVELOPE") {
+    const reply = typeof details.response === "string" ? details.response : "";
+    if (/^5\d{2}[ -](?:5\.\d+\.\d+\s+)?unusual sending activity detected/i.test(reply)) {
+      return new MailboxSendError(`${prefix} reports unusual sending activity. Check the account’s outbound restrictions.`, "permanent", status, true);
+    }
+    if (enhanced === "5.4.6" && /\b(?:routing loop|mail loop|too many hops)\b/i.test(reply)) {
+      return new MailboxSendError(`${prefix} reports a routing loop. Ask the mail provider to trace the route before retrying.`, "permanent", status, true);
+    }
+    const reason = command === "MAIL FROM" ? "rejected the sender."
+      : command === "RCPT TO" ? "rejected the recipient."
+      : command === "DATA" ? "rejected the message. Check the provider’s delivery logs for the reason."
+      : command === "API" ? "envelope is invalid. Check the sender and recipient addresses."
+      : "rejected the request.";
+    const pauseCampaign = command === "MAIL FROM" || command === "DATA" ||
+      enhanced === "5.4.6" || enhanced?.startsWith("5.7.") === true;
+    return new MailboxSendError(`${prefix} ${reason}`, "permanent", hasStatus ? status : undefined, pauseCampaign);
+  }
+  // A socket error after DATA may mean the server accepted the message. Never retry blindly.
+  return new MailboxSendError("Delivery outcome is unknown. Check the mailbox before retrying.", "unknown");
 }
 
 type TransportState = {
@@ -147,6 +191,11 @@ async function transportFor(account: Mailbox) {
   return transporter;
 }
 
+export async function verifyMailboxConnection(account: Mailbox) {
+  const transport = await transportFor(account);
+  return transport.verify();
+}
+
 export function invalidateMailboxTransport(id: string) {
   transports.get(id)?.transporter.close();
   transports.delete(id);
@@ -211,13 +260,7 @@ export async function sendMailboxMail(account: MailSend) {
     const responseCode = error && typeof error === "object" && "responseCode" in error ? Number(error.responseCode) : undefined;
     const code = error instanceof Error && "code" in error ? error.code : null;
     log("error", "smtp_delivery_failed", { jobId: account.job_id, mailboxId: account.id, provider: account.provider, code, responseCode, durationMs: Date.now()-startedAt });
-    if (code === "EABORT") throw new MailboxSendError("SMTP send exceeded the 90-second deadline. Delivery outcome is unknown; verify before retrying.", "unknown", responseCode);
-    if (error instanceof MailboxSendError) throw error;
-    if (code === "EAUTH") throw new MailboxSendError("SMTP authentication failed. Check the mailbox app password.", "permanent", responseCode);
-    if (code === "EENVELOPE" || (responseCode && responseCode >= 500)) throw new MailboxSendError("The SMTP server rejected the sender or recipient.", "permanent", responseCode);
-    if (responseCode && responseCode >= 400) throw new MailboxSendError("The SMTP server temporarily deferred this email.", "transient", responseCode);
-    // A socket error after DATA may mean the server accepted the message. Never retry blindly.
-    throw new MailboxSendError("Delivery outcome is unknown. Check the mailbox before retrying.", "unknown");
+    throw classifySmtpFailure(error);
   } finally {
     if (state) {
       state.activeJobId = undefined;
@@ -239,14 +282,7 @@ async function sendMailboxTest(account: Mailbox) {
     });
     if (!info.accepted?.length) throw new MailboxSendError("The SMTP server rejected the test recipient.", "permanent");
   } catch (error) {
-    if (error instanceof MailboxSendError) throw error;
-    const responseCode = error && typeof error === "object" && "responseCode" in error ? Number(error.responseCode) : undefined;
-    const code = error instanceof Error && "code" in error ? error.code : null;
-    if (code === "EABORT") throw new MailboxSendError("SMTP test exceeded the 90-second deadline. Delivery outcome is unknown; verify before testing again.", "unknown", responseCode);
-    if (code === "EAUTH") throw new MailboxSendError("SMTP authentication failed. Check the username and app password.", "permanent", responseCode);
-    if (code === "EENVELOPE" || (responseCode && responseCode >= 500)) throw new MailboxSendError("The SMTP server rejected the sender or recipient.", "permanent", responseCode);
-    if (responseCode && responseCode >= 400) throw new MailboxSendError("The SMTP server temporarily deferred this email.", "transient", responseCode);
-    throw new MailboxSendError("Delivery outcome is unknown. Check the mailbox before retrying.", "unknown");
+    throw classifySmtpFailure(error, true);
   }
 }
 

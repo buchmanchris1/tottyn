@@ -1,3 +1,4 @@
+import { bulkMailPolicy } from "../services/bulk-mail-policy.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
 import { postgres, redis } from "../services/connections.ts";
@@ -51,8 +52,26 @@ bulkMailRouter.get("/", async (_req, res) => {
       (SELECT details->>'correspondentName' FROM tottyn_scraper.leads l WHERE l.serial_number=lead_serial_number) AS "correspondentName"
       FROM tottyn_mail.bulk_recipients WHERE status='review' ORDER BY created_at DESC LIMIT 100`),
   ]);
+  // Earlier sends stored generic troubleshooting advice without the provider reply.
+  for (const record of review) {
+    if (typeof record.message === "string") {
+      record.message = record.message.replace(
+        /^(SMTP \d{3}(?: [45]\.\d+\.\d+)? rejected the message\.) Check content, size and provider policies\.$/,
+        "$1 The original provider explanation was not saved.",
+      );
+    }
+  }
+  const { rows: mailboxes } = await postgres.query(`
+    SELECT a.id, a.name, a.provider,
+      count(*) FILTER (WHERE r.status='queued')::int AS queued,
+      count(*) FILTER (WHERE r.status='sending')::int AS sending,
+      count(*) FILTER (WHERE r.status='sent')::int AS sent,
+      count(*) FILTER (WHERE r.status='review')::int AS review
+    FROM tottyn_mail.accounts a
+    LEFT JOIN tottyn_mail.bulk_recipients r ON r.account_id=a.id AND r.run_id=$1
+    GROUP BY a.id ORDER BY a.name,a.id`, [run?.id ?? null]);
   const used = quota.sent + quota.in_flight + quota.tests + quota.reserved;
-  res.json({ pool: pool[0], quota: { sent: quota.sent, limit: quota.limit, remaining: Math.max(0, quota.limit-used) }, run: run ?? null, review });
+  res.json({ deliveryHold: bulkMailPolicy.deliveryHold, mailboxes, pool: pool[0], quota: { sent: quota.sent, limit: quota.limit, remaining: Math.max(0, quota.limit-used) }, run: run ?? null, review });
 });
 
 bulkMailRouter.post("/reset", async (req, res) => {
@@ -104,6 +123,8 @@ bulkMailRouter.delete("/reset", async (req, res) => {
 });
 
 bulkMailRouter.post("/run", async (req, res) => {
+  const hold = bulkMailPolicy.deliveryHold;
+  if (hold) return fail(res, 409, hold);
   if (!mailboxKey()) return fail(res,503,"Mailbox sending is unavailable. Configure SMTP encryption in the backend.");
   const input = req.body ?? {};
   const mode = input.mode;
@@ -221,6 +242,8 @@ bulkMailRouter.patch("/run/:id", async (req,res) => {
   const { action }=req.body??{};
   if (!['pause','resume','cancel'].includes(action)) return fail(res,400,"Invalid campaign action.");
   const runId = req.params.id;
+  const hold = bulkMailPolicy.deliveryHold;
+  if (action === "resume" && hold) return fail(res, 409, hold);
   const state = action === "pause" ? "paused" : action === "resume" ? "running" : "cancelled";
   const client = await postgres.connect();
   try {

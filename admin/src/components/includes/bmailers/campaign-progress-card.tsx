@@ -117,7 +117,7 @@ export default function CampaignProgressCard({
           <Button
             type="button"
             variant="outline"
-            disabled={!running && !paused && !canStart}
+            disabled={!running && !canStart}
             onClick={running || paused ? onStop : onSetup}
           >
             {running ? (

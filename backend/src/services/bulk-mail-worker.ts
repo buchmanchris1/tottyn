@@ -1,22 +1,29 @@
+import { bulkMailPolicy } from "./bulk-mail-policy.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { postgres } from "./connections.ts";
-import { notifyBulkProgress } from "./bulk-mail-notifications.ts";
+import { notifyBulkMail, notifyBulkProgress } from "./bulk-mail-notifications.ts";
 import { log } from "../utils/logger.ts";
 import { MailboxSendError, mailboxKey, sendMailboxMail, startMailboxHeartbeat, type MailSend } from "./mailboxes.ts";
 
 type Job = MailSend & { recipient_id: string; run_id: string; lead_serial_number: string; campaign_index: number; target: number; attempts: number; ledger_send_id?: string; queue_entered_at: Date; next_attempt_at: Date; bulk_next_send_at: Date };
 const MAX_TRANSIENT_ATTEMPTS = 5;
+const DEFAULT_INTERVAL_MS = 30000;
+const MAX_EXTRA_DELAY_MS = 60000;
 let lastQueueDiagnosticAt = 0;
 let lastWorkerErrorAt = 0;
 
-function bulkIntervalMs(provider: string | undefined) {
-  const providerKey = (provider ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const configured = providerKey
-    ? process.env[`BMAILER_INTERVAL_${providerKey.toUpperCase()}_MS`]
-    : undefined;
-  const value = Number(configured ?? process.env.BMAILER_INTERVAL_DEFAULT_MS ?? 1000);
-  return Number.isInteger(value) && value >= 1000 && value <= 900000 ? value : 1000;
+function bulkIntervalMs(job: Job) {
+  const mailbox = job.id.replace(/-/g, "_").toUpperCase();
+  const provider = job.provider?.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  const candidates = [
+    process.env[`BMAILER_INTERVAL_MAILBOX_${mailbox}_MS`],
+    provider && process.env[`BMAILER_INTERVAL_${provider}_MS`],
+    process.env.BMAILER_INTERVAL_DEFAULT_MS,
+  ];
+  const minimum = candidates.map(Number).find(ms => Number.isInteger(ms) && ms >= 1000 && ms <= 900000) ?? DEFAULT_INTERVAL_MS;
+  // Draw a new delay per attempt, preserving the configured mailbox minimum.
+  return minimum + Math.floor(Math.random() * (MAX_EXTRA_DELAY_MS + 1));
 }
 
 function transientSmtpError(error: unknown) {
@@ -79,18 +86,27 @@ async function claim() {
   finally { client.release(); }
 }
 
-async function finish(job: Job, lease: string, message: string | null, retryable = false, unknown = false, acceptedAt: Date | null = null) {
+async function finish(job: Job, lease: string, error: unknown, acceptedAt: Date | null) {
+  const message = acceptedAt ? null : error instanceof MailboxSendError ? error.message : "The SMTP server could not send this email.";
+  const retryable = transientSmtpError(error);
+  const unknown = error instanceof MailboxSendError && error.disposition === "unknown";
+  const pauseCampaign = error instanceof MailboxSendError && error.pauseCampaign;
   const finishStartedAt=Date.now();
   const client=await postgres.connect();
   try {
     await client.query("BEGIN");
     const shouldRetry=Boolean(message)&&retryable&&job.attempts<MAX_TRANSIENT_ATTEMPTS-1;
-    const retryDelay=Math.min(300,5*2**Math.max(0,job.attempts-1));
+    // The claim stores attempts before incrementing it. Pace every outcome, including review.
+    const delayMs = Math.max(bulkIntervalMs(job), retryable ? Math.min(300000, 30000 * 2 ** job.attempts) : 0);
+    const retryDelay = Math.ceil(delayMs / 1000);
     const {rows:[result]}=await client.query(`UPDATE tottyn_mail.bulk_recipients SET status=$3,message=$4,sent_at=CASE WHEN $3='sent' THEN $6::timestamptz END,
       smtp_accepted_at=CASE WHEN $3='sent' THEN $6::timestamptz ELSE smtp_accepted_at END,
       next_attempt_at=CASE WHEN $3='queued' THEN now()+$5::int*interval '1 second' ELSE next_attempt_at END,
       last_retry_delay_seconds=CASE WHEN $3='queued' THEN $5 ELSE last_retry_delay_seconds END,lease=NULL,heartbeat_at=now()
       WHERE id=$1 AND lease=$2 AND status='sending' RETURNING run_id`,[job.recipient_id,lease,shouldRetry?"queued":message?"review":"sent",message,shouldRetry?retryDelay:0,acceptedAt]);
+    await client.query(`UPDATE tottyn_mail.accounts
+      SET bulk_next_send_at=GREATEST(bulk_next_send_at,clock_timestamp()+$2::int * interval '1 millisecond')
+      WHERE id=$1`, [job.id, delayMs]);
     if (!result) {
       // The run may have been reset while this SMTP request was already in flight.
       // Keep the actual delivery ledger accurate without recreating deleted run or lead data.
@@ -98,7 +114,6 @@ async function finish(job: Job, lease: string, message: string | null, retryable
         sent_at=CASE WHEN $2='sent' THEN $4::timestamptz END,
         smtp_accepted_at=CASE WHEN $2='sent' THEN $4::timestamptz END,finalized_at=clock_timestamp()
         WHERE id=$1`,[job.ledger_send_id,message ? (unknown ? "unknown" : "failed") : "sent",message,acceptedAt,job.attempts+1]);
-      if (!message) await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`, [job.id, bulkIntervalMs(job.provider)]);
       await client.query("COMMIT");
       return;
     }
@@ -107,10 +122,17 @@ async function finish(job: Job, lease: string, message: string | null, retryable
       WHERE id=$1`,[job.ledger_send_id,message?(unknown?"unknown":"failed"):"sent",message,acceptedAt,job.attempts+1]);
     if (message && !shouldRetry) {
       await client.query("UPDATE tottyn_mail.bulk_runs SET failed_count=failed_count+1,updated_at=now() WHERE id=$1",[job.run_id]);
-    } else if (shouldRetry) {
-      await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=GREATEST(bulk_next_send_at,now()+$2::int*interval '1 second') WHERE id=$1`,[job.id,retryDelay]);
+      if (pauseCampaign) {
+        const paused = await client.query(`UPDATE tottyn_mail.bulk_runs SET status='paused',updated_at=now()
+          WHERE id=$1 AND status='running' AND EXISTS (
+            SELECT 1 FROM tottyn_mail.bulk_recipients WHERE run_id=$1 AND status='queued'
+          )`, [job.run_id]);
+        if (paused.rowCount) {
+          await notifyBulkMail(client, job.run_id, `smtp-pause-${job.ledger_send_id}`,
+            "Campaign paused after SMTP rejection. Check records requiring review.", "warning", []);
+        }
+      }
     } else if (!message) {
-      await client.query(`UPDATE tottyn_mail.accounts SET bulk_next_send_at=now()+($2::int * interval '1 millisecond') WHERE id=$1`,[job.id,bulkIntervalMs(job.provider)]);
       await client.query("SELECT serial_number FROM tottyn_scraper.leads WHERE serial_number=$1 FOR UPDATE",[job.lead_serial_number]);
       await client.query(`WITH remaining AS (
         SELECT COALESCE(jsonb_agg(e.email ORDER BY e.position), '[]'::jsonb) AS emails
@@ -193,8 +215,12 @@ async function recoverInterruptedSends() {
 }
 
 export async function runBulkMailQueue(signal: AbortSignal) {
+  if (bulkMailPolicy.deliveryHold) {
+    log("info", "bulk_mail_worker_disabled", { reason: "no_approved_service" });
+    return;
+  }
   if (!mailboxKey()) { log("info","bulk_mail_worker_disabled",{reason:"mailbox_key_unavailable"}); return; }
-  log("info","bulk_mail_worker_started",{workers:4,providerIntervalDefaultMs:Number(process.env.BMAILER_INTERVAL_DEFAULT_MS??1000)});
+  log("info","bulk_mail_worker_started",{workers:4,fallbackIntervalMs:DEFAULT_INTERVAL_MS,maxExtraDelayMs:MAX_EXTRA_DELAY_MS});
   const worker = async () => { while(!signal.aborted) {
     try {
       const recovered = await recoverInterruptedSends();
@@ -209,9 +235,7 @@ export async function runBulkMailQueue(signal: AbortSignal) {
         const acceptedAt=sendError?null:new Date();
         log("info","bmailer_smtp_finished",{jobId:job.recipient_id,runId:job.run_id,mailboxId:job.id,
           outcome:sendError?(sendError instanceof MailboxSendError?sendError.disposition:"failed"):"accepted",smtpDurationMs:Date.now()-smtpStartedAt});
-        if (!sendError) await finish(job,lease,null,false,false,acceptedAt);
-        else await finish(job,lease,sendError instanceof Error?sendError.message:"The SMTP server could not send this email.",
-          transientSmtpError(sendError),sendError instanceof MailboxSendError&&sendError.disposition==="unknown");
+        await finish(job, lease, sendError, acceptedAt);
         continue;
       }
     } catch(error) {
