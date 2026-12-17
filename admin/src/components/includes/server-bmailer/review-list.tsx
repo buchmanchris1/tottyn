@@ -1,5 +1,7 @@
 "use client";
 
+import { usePendingActions } from "@/hooks/use-pending-actions";
+
 import { useState } from "react";
 import { IoRefresh } from "react-icons/io5";
 import { LuTrash2 } from "react-icons/lu";
@@ -24,20 +26,23 @@ export default function BmailerReviewList({
   onAction: (id: string, action: "retry" | "delete") => Promise<boolean>;
 }) {
   const [page, setPage] = useState(0);
-  const [pending, setPending] = useState<{ id: string; action: "retry" | "delete" }>();
+  const { pending, markPending } = usePendingActions<"retry" | "delete">();
   const visiblePage = Math.min(page, Math.max(0, Math.ceil(records.length / pageSize) - 1));
   const pageRows = records.slice(visiblePage * pageSize, (visiblePage + 1) * pageSize);
 
   async function handle(id: string, action: "retry" | "delete", row: HTMLLIElement | null) {
-    setPending({ id, action });
-    const succeeded = await onAction(id, action);
-    if (succeeded && row && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      await row.animate(
-        [{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: "translateX(12px)" }],
-        { duration: 160, easing: "ease-in", fill: "forwards" },
-      ).finished.catch(() => {});
+    markPending(id, action);
+    try {
+      const succeeded = await onAction(id, action);
+      if (succeeded && row && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        await row.animate(
+          [{ opacity: 1, transform: "translateX(0)" }, { opacity: 0, transform: "translateX(12px)" }],
+          { duration: 160, easing: "ease-in", fill: "forwards" },
+        ).finished.catch(() => {});
+      }
+    } finally {
+      markPending(id);
     }
-    setPending(undefined);
   }
 
   return (
@@ -56,11 +61,11 @@ export default function BmailerReviewList({
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{record.recipient}</p>
                 </div>
                 <div className="flex shrink-0 gap-2">
-                  <Button type="button" variant="outline" size="icon-sm" title="Retry email" aria-label={`Retry email to ${record.recipient}`} aria-busy={pending?.id === record.id && pending.action === "retry"} disabled={!!pending} onClick={(event) => void handle(record.id, "retry", event.currentTarget.closest("li"))}>
-                    {pending?.id === record.id && pending.action === "retry" ? <Spinner aria-hidden="true" /> : <IoRefresh className="size-4" aria-hidden="true" />}
+                  <Button type="button" variant="outline" size="icon-sm" title="Retry email" aria-label={`Retry email to ${record.recipient}`} aria-busy={pending.get(record.id) === "retry"} disabled={pending.has(record.id)} onClick={(event) => void handle(record.id, "retry", event.currentTarget.closest("li"))}>
+                    {pending.get(record.id) === "retry" ? <Spinner aria-hidden="true" /> : <IoRefresh className="size-4" aria-hidden="true" />}
                   </Button>
-                  <Button type="button" variant="iconOnly" size="icon-sm" className="text-red-600 dark:text-red-400" title="Remove lead" aria-label={`Remove lead ${record.serialNumber}`} aria-busy={pending?.id === record.id && pending.action === "delete"} disabled={!!pending} onClick={(event) => void handle(record.id, "delete", event.currentTarget.closest("li"))}>
-                    {pending?.id === record.id && pending.action === "delete" ? <Spinner aria-hidden="true" /> : <LuTrash2 className="size-4" aria-hidden="true" />}
+                  <Button type="button" variant="iconOnly" size="icon-sm" className="text-red-600 dark:text-red-400" title="Remove lead" aria-label={`Remove lead ${record.serialNumber}`} aria-busy={pending.get(record.id) === "delete"} disabled={pending.has(record.id)} onClick={(event) => void handle(record.id, "delete", event.currentTarget.closest("li"))}>
+                    {pending.get(record.id) === "delete" ? <Spinner aria-hidden="true" /> : <LuTrash2 className="size-4" aria-hidden="true" />}
                   </Button>
                 </div>
               </li>

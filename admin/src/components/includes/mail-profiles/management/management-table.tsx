@@ -23,6 +23,7 @@ interface ManagementTableProps {
   selected: ReadonlySet<string>;
   onSelectionChange: Dispatch<SetStateAction<Set<string>>>;
   onDelete: (row: ManagementRow) => void;
+  onPreview: (row: ManagementRow) => void;
   onEdit?: (row: ManagementRow) => void;
 }
 
@@ -31,6 +32,7 @@ export default function ManagementTable({
   selected,
   onSelectionChange,
   onDelete,
+  onPreview,
   onEdit,
 }: ManagementTableProps) {
   const [page, setPage] = useState(0);
@@ -74,6 +76,7 @@ export default function ManagementTable({
           )
         }
         onDelete={onDelete}
+        onPreview={onPreview}
         onEdit={onEdit}
       />
       <TablePagination

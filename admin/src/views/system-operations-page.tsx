@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import Image from "next/image";
 import MetricCard from "@/components/includes/dashboard/metrics/metric-card";
@@ -9,7 +9,7 @@ import PageBreadcrumb from "@/components/common/page-breadcrumb";
 import PageUnavailable from "@/components/common/page-unavailable";
 import ComponentCard from "@/components/common/component-card";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, TextButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import Loading from "@/app/(admin)/system-operations/loading";
@@ -31,6 +31,7 @@ function apiPath(service: string) {
 
 export default function SystemOperationsPage() {
   const [status, setStatus] = useState<Status>();
+  const revision = useRef(0);
   const [loading, setLoading] = useState(true);
   const [action, setAction] = useState<Action>();
   const [pending, setPending] = useState(false);
@@ -47,14 +48,19 @@ export default function SystemOperationsPage() {
     return () => window.clearInterval(timer);
   }, [action]);
 
-  async function refresh() {
+  async function refresh(manual = false) {
+    const request = ++revision.current;
     setLoading(true);
     try {
-      setStatus(await systemRequest<Status>("GET"));
+      const snapshot = await systemRequest<Status>("GET");
+      if (request === revision.current) setStatus(snapshot);
     } catch {
-      setStatus(undefined);
+      if (request === revision.current) {
+        if (manual) toast.error("Could not refresh system operations.");
+        else setStatus(undefined);
+      }
     } finally {
-      setLoading(false);
+      if (request === revision.current) setLoading(false);
     }
   }
 
@@ -72,6 +78,8 @@ export default function SystemOperationsPage() {
         toast.success(`Dashboard analytics cleared. Expired sessions removed: ${removed}.`);
       } else {
         const saved = await systemRequest<Status["services"][number]>("PATCH", action);
+        revision.current++;
+        setLoading(false);
         setStatus((previous) => previous && ({
           ...previous,
           services: previous.services.map((service) => service.name === saved.name ? saved : service),
@@ -87,8 +95,8 @@ export default function SystemOperationsPage() {
     }
   }
 
-  if (loading) return <Loading />;
-  if (!status) return <PageUnavailable page="System Operations" onRetry={refresh} />;
+  if (loading && !status) return <Loading />;
+  if (!status) return <PageUnavailable page="System Operations" onRetry={() => void refresh()} />;
 
   const enabling = action && action !== "cleanup" && action.enabled;
 
@@ -108,7 +116,7 @@ export default function SystemOperationsPage() {
           ))}
         </div>
         <ComponentCard title="API Control" variant="seamless"
-          action={<Button variant="outline" onClick={refresh} disabled={pending}>Refresh</Button>}>
+          action={<TextButton variant="black" onClick={() => void refresh(true)} pending={loading}>Refresh</TextButton>}>
           <div className="-mx-5 overflow-x-auto sm:-mx-6">
             <Table>
               <TableHeader><TableRow>
@@ -121,7 +129,7 @@ export default function SystemOperationsPage() {
                     <TableCell className="px-5 py-3">{apiPath(name)}</TableCell>
                     <TableCell className="px-5 py-3 text-end">
                         <Switch aria-label={`API access for ${name}${enabled === null ? " (status unknown)" : ""}`} checked={enabled === true}
-                          disabled={enabled === null || pending}
+                          disabled={enabled === null || (pending && action !== "cleanup" && action?.service === name)}
                           onCheckedChange={(checked) => setAction({ service: name, enabled: checked })} />
                     </TableCell>
                   </TableRow>
@@ -137,7 +145,7 @@ export default function SystemOperationsPage() {
           </div>
         </ComponentCard>
         <div className="flex justify-end border-t border-gray-200 pt-6 dark:border-gray-800">
-          <Button variant="destructive" disabled={pending} onClick={() => {
+          <Button variant="destructive" disabled={pending && action === "cleanup"} onClick={() => {
             setCleanupSeconds(10);
             setAction("cleanup");
           }}>Clean Database</Button>

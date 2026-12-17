@@ -3,7 +3,6 @@
 import { Button } from "@/components/ui/button";
 import ComponentCard from "@/components/common/component-card";
 import { useProfile } from "@/context/profile-context";
-import { IoPencil as PencilIcon } from "react-icons/io5";
 import { useState } from "react";
 import EditPersonalInfoDialog from "./edit-dialog";
 import InfoField from "./info-field";
@@ -21,13 +20,12 @@ export default function PersonalInformationSection() {
         action={
           <Button
             type="button"
-            variant="outline"
+            variant="black"
             size="sm"
             onClick={() => setIsDialogOpen(true)}
-            className="h-9 gap-2 px-3.5"
+            className="h-9 px-3.5"
           >
-            <PencilIcon size={21} className="size-4.5" />
-            <span>Edit</span>
+            Edit
           </Button>
         }
       >

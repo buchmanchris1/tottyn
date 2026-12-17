@@ -61,7 +61,7 @@ export default function ResetScraperButton({ allowed, scope, onReset }: {
 
   return (
     <>
-      <Button type="button" variant={scope === "leads" ? "destructive" : "outline"} disabled={!allowed} className="w-22 shrink-0" onClick={() => void prepare()}>
+      <Button type="button" variant="destructive" disabled={!allowed} className="w-22 shrink-0" onClick={() => void prepare()}>
         Reset
       </Button>
       {open && <ConfirmationDialog

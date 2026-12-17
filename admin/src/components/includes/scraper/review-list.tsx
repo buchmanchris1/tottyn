@@ -1,5 +1,7 @@
 "use client";
 
+import { usePendingActions } from "@/hooks/use-pending-actions";
+
 import { useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { IoCheckmarkCircle, IoCloseCircle, IoRefresh } from "react-icons/io5";
@@ -28,7 +30,7 @@ export default function ReviewList({ batchId, records, onUpdate }: {
   onUpdate: () => void;
 }) {
   const [page, setPage] = useState(0);
-  const [pending, setPending] = useState<{ serial: string; action: Action }>();
+  const { pending, markPending } = usePendingActions<Action>();
   const [editing, setEditing] = useState<string>();
   const [rejecting, setRejecting] = useState<{ serial: string; row: HTMLElement | null }>();
   const [draft, setDraft] = useState<Partial<ReviewContact>>();
@@ -61,7 +63,7 @@ export default function ReviewList({ batchId, records, onUpdate }: {
   }
 
   async function handle(action: Action, serialNumber: string, row: HTMLElement | null, contact?: object) {
-    setPending({ serial: serialNumber, action });
+    markPending(serialNumber, action);
     try {
       const result = await scraperRequest<RetryResult | undefined>(
         "review", "PATCH", { batchId, serialNumber, action, contact },
@@ -81,10 +83,10 @@ export default function ReviewList({ batchId, records, onUpdate }: {
       else toast.success(result?.reason ?? (action === "accept" ? "Lead added to the pool." : "Record rejected."));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update the record.");
-      setPending(undefined);
       return error instanceof ScraperRequestError ? error.fields : [];
+    } finally {
+      markPending(serialNumber);
     }
-    setPending(undefined);
     return [];
   }
 
@@ -110,8 +112,8 @@ export default function ReviewList({ batchId, records, onUpdate }: {
                       className={color}
                       title={title}
                       aria-label={`${title} ${serialNumber}`}
-                      aria-busy={pending?.serial === serialNumber && pending.action === id}
-                      disabled={!!pending}
+                      aria-busy={pending.get(serialNumber) === id}
+                      disabled={pending.has(serialNumber)}
                       onClick={(event) => {
                         const row = event.currentTarget.closest("li");
                         if (id === "accept") void openAccept(serialNumber, row);
@@ -119,7 +121,7 @@ export default function ReviewList({ batchId, records, onUpdate }: {
                         else void handle(id, serialNumber, row);
                       }}
                     >
-                      {pending?.serial === serialNumber && pending.action === id
+                      {pending.get(serialNumber) === id
                         ? <Spinner aria-hidden="true" />
                         : <Icon className="size-4" aria-hidden="true" />}
                     </Button>
@@ -137,10 +139,10 @@ export default function ReviewList({ batchId, records, onUpdate }: {
         title="Reject lead?"
         description="Are you sure you want to delete this lead entirely?"
         confirmLabel="Reject"
-        pending={pending?.action === "reject"}
+        pending={pending.get(rejecting.serial) === "reject"}
         onConfirm={() => void handle("reject", rejecting.serial, rejecting.row)}
       />}
-      {editing && <AcceptReviewDialog serial={editing} draft={draft} saving={pending?.action === "accept"}
+      {editing && <AcceptReviewDialog serial={editing} draft={draft} saving={pending.get(editing) === "accept"}
         onClose={() => { preview.current++; setEditing(undefined); }}
         onSave={(contact) => handle("accept", editing, acceptRow.current, contact)}
       />}

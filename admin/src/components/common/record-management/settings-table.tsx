@@ -93,7 +93,7 @@ export default function SettingsTable({
       variant="seamless"
       title={section.title}
       action={onEdit ? (
-        <Button variant="outline" onClick={() => onEdit()}>
+        <Button variant="black" onClick={() => onEdit()}>
           {addButtonLabel ?? <><PlusIcon className="size-5" /><span>Add {section.item}</span></>}
         </Button>
       ) : loading ? <Skeleton className="h-10 w-24" /> : undefined}

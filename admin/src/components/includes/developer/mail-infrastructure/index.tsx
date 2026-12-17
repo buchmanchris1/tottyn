@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePendingActions } from "@/hooks/use-pending-actions";
 import toast from "react-hot-toast";
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,8 @@ export default function SmtpAccounts() {
   const [refresh, setRefresh] = useState(0);
   const [editor, setEditor] = useState<{ account?: Mailbox }>();
   const [pendingDelete, setPendingDelete] = useState<Mailbox>();
-  const [busy, setBusy] = useState<string>();
+  const [deleting, setDeleting] = useState(false);
+  const { pending, markPending } = usePendingActions<"test">();
   const reload = () => setRefresh((value) => value + 1);
 
   useEffect(() => {
@@ -60,16 +62,27 @@ export default function SmtpAccounts() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [refresh]);
 
-  async function mutate(path: string, method: string, success: string) {
-    setBusy(path);
+  async function mutate(id: string, action: "test" | "delete") {
+    const test = action === "test";
+    if (test) markPending(id, "test");
+    else setDeleting(true);
     try {
-      await mailboxRequest(path, method);
-      toast.success(success);
-      if (method === "DELETE") setPendingDelete(undefined);
+      await mailboxRequest("/account/" + id + (test ? "/test" : ""), test ? "POST" : "DELETE");
+      if (test) {
+        setData((current) => current && ({
+          ...current,
+          accounts: current.accounts.map((account) => account.id === id
+            ? { ...account, status: "queued", testMessage: null } : account),
+        }));
+      } else setPendingDelete(undefined);
+      toast.success(test ? "Test email queued." : "SMTP account deleted.");
       reload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update the mailbox.");
-    } finally { setBusy(undefined); }
+    } finally {
+      if (test) markPending(id);
+      else setDeleting(false);
+    }
   }
 
   if (unavailable) return <PageUnavailable page="Mail Infrastructure" onRetry={reload} />;
@@ -104,12 +117,12 @@ export default function SmtpAccounts() {
           } },
         ]}
         renderExtraAction={({ id, name }) => {
-          const path = "/account/" + id + "/test";
           const status = accounts.get(id)?.status;
-          return <Button variant="iconOnly" size="icon-xs" disabled={Boolean(busy) || status === "queued" || status === "sending"}
+          const testing = pending.has(id) || status === "queued" || status === "sending";
+          return <Button variant="iconOnly" size="icon-xs" disabled={testing} aria-busy={testing}
             aria-label={`Send a test to ${name}`} title="Send a test email to this mailbox"
-            onClick={() => void mutate(path, "POST", "Test email queued.")}>
-            {busy === path || status === "sending" ? <Spinner /> : <LuFlaskConical className="size-5 text-purple-600 dark:text-purple-400" />}
+            onClick={() => void mutate(id, "test")}>
+            {testing ? <Spinner /> : <LuFlaskConical className="size-5 text-purple-600 dark:text-purple-400" />}
           </Button>;
         }}
         section={section}
@@ -121,10 +134,10 @@ export default function SmtpAccounts() {
       <SendingSettings server settings={data.serverSettings} mailboxCount={data.servers.filter(s=>s.status==="passed").length} onSaved={reload} />
       {editor && <AccountDialog account={editor.account} onClose={() => setEditor(undefined)}
         onSaved={() => { setEditor(undefined); reload(); }} />}
-      {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !busy) setPendingDelete(undefined); }}
+      {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(undefined); }}
         title={`Delete "${pendingDelete.name}"?`} description="Remove this SMTP account permanently."
-        pending={Boolean(busy)} confirmLabel="Delete"
-        onConfirm={() => void mutate("/account/" + pendingDelete.id, "DELETE", "SMTP account deleted.")} />}
+        pending={deleting} confirmLabel="Delete"
+        onConfirm={() => void mutate(pendingDelete.id, "delete")} />}
     </>
   );
 }

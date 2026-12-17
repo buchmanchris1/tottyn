@@ -1,3 +1,4 @@
+import { Spinner } from "./spinner";
 import { cn } from "@/utils";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -9,6 +10,8 @@ const buttonVariants = cva(
       variant: {
         default:
           "bg-brand-500 text-white shadow-theme-xs hover:bg-brand-600 focus-visible:ring-3 focus-visible:ring-brand-500/20 disabled:bg-brand-200 disabled:text-white dark:bg-brand-500 dark:hover:bg-brand-600 dark:disabled:bg-brand-800 dark:disabled:text-brand-400",
+        black:
+          "border-none bg-pure-black text-white hover:bg-neutral-800 focus-visible:ring-3 focus-visible:ring-neutral-500/40 disabled:opacity-50 dark:focus-visible:ring-white/40",
         outline:
           "border-gray-300 bg-transparent text-gray-700 shadow-theme-xs hover:bg-gray-50 hover:text-gray-800 focus-visible:ring-3 focus-visible:ring-gray-300/50 disabled:border-gray-200 disabled:bg-white disabled:text-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700/50 dark:hover:text-white dark:disabled:border-gray-800 dark:disabled:bg-gray-900 dark:disabled:text-gray-600",
         ghost:
@@ -56,4 +59,32 @@ function Button({
   );
 }
 
-export { Button, buttonVariants };
+function TextButton({
+  children,
+  pending,
+  disabled,
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "children"> & {
+  children: string;
+  pending: boolean;
+}) {
+  return (
+    <Button
+      {...props}
+      className={cn("relative", className)}
+      disabled={disabled || pending}
+      aria-busy={pending}
+      aria-label={children}
+    >
+      <span className={pending ? "invisible" : undefined}>{children}</span>
+      {pending && (
+        <span className="absolute inset-0 grid place-items-center">
+          <Spinner aria-hidden="true" />
+        </span>
+      )}
+    </Button>
+  );
+}
+
+export { Button, TextButton, buttonVariants };

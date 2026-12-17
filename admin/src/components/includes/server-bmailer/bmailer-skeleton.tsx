@@ -36,7 +36,7 @@ export default function BmailerSkeleton() {
       <ComponentCard
         title="Send Bulk Email"
         variant="metric"
-        action={<div className="flex gap-2"><div className={`h-10 w-36 rounded-lg ${bar}`} /><div className={`h-10 w-22 rounded-lg ${bar}`} /></div>}
+        action={<div className="flex gap-2"><div className={`h-10 w-22 rounded-lg ${bar}`} /><div className={`h-10 w-22 rounded-lg ${bar}`} /></div>}
       >
         <div className="grid items-center gap-8 xl:grid-cols-2">
           <div className={`h-64 w-full rounded-xl ${bar}`} />

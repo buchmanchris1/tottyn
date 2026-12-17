@@ -1,3 +1,4 @@
+import { updateSendingSettings } from "./sending-settings.ts";
 import { randomUUID } from "node:crypto";
 import { Resolver } from "node:dns/promises";
 import { get } from "node:https";
@@ -100,13 +101,4 @@ serverApis.get("/settings", async (_req, res) => {
   res.json(settings);
 });
 
-serverApis.patch("/settings", async (req, res) => {
-  const { dailyLimit, cooldownMin, cooldownMax } = req.body ?? {};
-  if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 100000)
-    return fail(res, 422, "Enter a daily limit from 1 to 100,000.", ["dailyLimit"]);
-  if (![cooldownMin, cooldownMax].every(n => Number.isInteger(n) && n >= 30 && n <= 90) || cooldownMin > cooldownMax)
-    return fail(res, 422, "Choose an ordered range between 30 and 90 seconds.", ["cooldownMin", "cooldownMax"]);
-  await postgres.query("UPDATE tottyn_mail.server_settings SET daily_limit=$1,cooldown_min=$2,cooldown_max=$3 WHERE singleton",
-    [dailyLimit, cooldownMin, cooldownMax]);
-  res.sendStatus(204);
-});
+serverApis.patch("/settings", updateSendingSettings("server_settings"));

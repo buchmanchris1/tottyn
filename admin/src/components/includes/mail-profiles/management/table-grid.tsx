@@ -8,7 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/utils";
-import { LuPencil as PencilIcon, LuTrash2 as TrashIcon } from "react-icons/lu";
+import { LuEye, LuPencil as PencilIcon, LuTrash2 as TrashIcon } from "react-icons/lu";
 import type { ManagementRow, ManagementTab } from "./types";
 
 interface TableGridProps {
@@ -20,6 +20,7 @@ interface TableGridProps {
   onSelectRow: (id: string, checked: boolean) => void;
   onSelectPage: (checked: boolean) => void;
   onDelete: (row: ManagementRow) => void;
+  onPreview: (row: ManagementRow) => void;
   onEdit?: (row: ManagementRow) => void;
 }
 
@@ -34,6 +35,7 @@ export default function TableGrid({
   onSelectRow,
   onSelectPage,
   onDelete,
+  onPreview,
   onEdit,
 }: TableGridProps) {
   const editable = Boolean(tab.addLabel);
@@ -127,6 +129,15 @@ export default function TableGrid({
               {editable && (
                 <TableCell className={cellClass}>
                   <div className="flex justify-end gap-2">
+                    <Button
+                      variant="iconOnly"
+                      size="icon-xs"
+                      aria-label={`Preview ${row.name}`}
+                      title="Gmail preview"
+                      onClick={() => onPreview(row)}
+                    >
+                      <LuEye className="size-5 text-brand-500 dark:text-brand-400" />
+                    </Button>
                     <Button
                       variant="iconOnly"
                       size="icon-xs"

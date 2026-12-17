@@ -9,6 +9,7 @@ import { useState } from "react";
 import { managementTableData, managementTabs, type MailProfileData } from "./data";
 import { profileRequest } from "../use-mail-profiles";
 import toast from "react-hot-toast";
+import PreviewDialog from "./modals/preview-dialog";
 import ManagementTable from "./management-table";
 import MailProfileDialog from "./modals/mail-profile";
 import SenderNameDialog from "./modals/sender-name";
@@ -47,6 +48,7 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [confirmation, setConfirmation] = useState<{ title: string; description: string; ids: string[] } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [previewId, setPreviewId] = useState<string>();
   const [editingId, setEditingId] = useState<string>();
   const [deleting, setDeleting] = useState(false);
   const addLabel = "addLabel" in category ? category.addLabel : undefined;
@@ -151,7 +153,7 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
                 </Button>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="black"
                   className="gap-2"
                   disabled={!canEdit}
                   onClick={() => openEditor()}
@@ -172,9 +174,13 @@ export default function MailProfileManagement({ data, onUpdate }: { data: MailPr
             description: "Permanently remove this entry from shared mail settings.",
             ids: [row.id],
           })}
+          onPreview={(row) => setPreviewId(row.id)}
           onEdit={canEdit ? openEditor : undefined}
         />
       </div>
+      {previewId && (
+        <PreviewDialog data={data} category={activeTab} id={previewId} onClose={() => setPreviewId(undefined)} />
+      )}
       {editor?.type === "profile" && (
         <MailProfileDialog
           profile={data.profiles.find(({ id }) => id === editor.profile?.id)}

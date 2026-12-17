@@ -7,14 +7,14 @@ import {
   IoMailOutline as MailIcon,
 } from "react-icons/io5";
 
-
-
 interface MailPreviewProps {
   subject: string;
+  body?: string;
+  bodyHtml?: string;
   senderName?: string;
 }
 
-const snippet = "Thanks for taking the time to connect.";
+const sampleBody = "Thanks for taking the time to connect.";
 const labelClass =
   "flex items-center gap-2 text-sm font-semibold text-gray-800 dark:text-white/90";
 const frameClass =
@@ -27,7 +27,10 @@ const timeClass =
 export default function MailPreview({
   subject,
   senderName = "",
+  body = sampleBody,
+  bodyHtml,
 }: MailPreviewProps) {
+  const snippet = body.trim().replace(/\s+/g, " ").slice(0, 240);
   const preview = subject.trim() || "(no subject)";
   const sender = senderName.trim() || "(no sender name)";
 
@@ -59,7 +62,7 @@ export default function MailPreview({
               </span>
               <p className="min-w-0 truncate">
                 <span className="font-semibold">{preview}</span>
-                <span className="hidden text-gray-500 sm:inline dark:text-gray-400">
+                <span className="text-gray-500 dark:text-gray-400">
                   {" "}
                   · {snippet}
                 </span>
@@ -88,7 +91,7 @@ export default function MailPreview({
                 <span>Gmail</span>
                 <span>Now</span>
               </div>
-              <p className="mt-1 font-semibold text-gray-800 dark:text-white/90">
+              <p className="mt-1 truncate font-semibold text-gray-800 dark:text-white/90">
                 {sender}
               </p>
               <p className="truncate text-gray-800 dark:text-white/90">
@@ -110,7 +113,7 @@ export default function MailPreview({
         <div className={frameClass}>
           <div className={chromeClass}>Inbox / Message</div>
           <div className="space-y-3 p-3 sm:p-4">
-            <p className="text-lg font-semibold wrap-break-word text-gray-800 dark:text-white/90">
+            <p className="text-lg font-semibold wrap-anywhere text-gray-800 dark:text-white/90">
               {preview}
             </p>
             <div className="flex items-center gap-2">
@@ -129,9 +132,19 @@ export default function MailPreview({
               </div>
               <span className={timeClass}>10:42 AM</span>
             </div>
-            <p className="border-t border-gray-200 pt-3 text-sm text-gray-700 dark:border-gray-700 dark:text-gray-300">
-              {snippet}
-            </p>
+            <div className="border-t border-gray-200 pt-3 text-sm wrap-anywhere text-gray-700 dark:border-gray-700 dark:text-gray-300">
+              {bodyHtml ? (
+                <iframe
+                  title="Formatted message preview"
+                  sandbox=""
+                  referrerPolicy="no-referrer"
+                  className="h-72 w-full rounded-md bg-white"
+                  srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>body{margin:8px;font:14px/1.5 Arial,sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap}a{color:blue;text-decoration:underline}</style>${bodyHtml.replace(/<a\b[^>]*>/gi, "<a>")}`}
+                />
+              ) : (
+                <p className="whitespace-pre-wrap">{body}</p>
+              )}
+            </div>
           </div>
         </div>
       </Card>

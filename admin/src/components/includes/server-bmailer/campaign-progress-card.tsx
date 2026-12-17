@@ -2,12 +2,8 @@
 
 import ComponentCard from "@/components/common/component-card";
 import WorkflowLoader from "@/components/common/workflow-loader";
-import { Button } from "@/components/ui/button";
+import { TextButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  IoPlay as PlayIcon,
-  IoSquare as SquareIcon,
-} from "react-icons/io5";
 import type { ApexOptions } from "apexcharts";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -78,6 +74,7 @@ interface CampaignProgressCardProps {
   onSetup: () => void;
   onStop: () => void;
   canStart?: boolean;
+  pending: boolean;
   resetAction?: ReactNode;
 }
 
@@ -94,6 +91,7 @@ export default function CampaignProgressCard({
   onSetup,
   onStop,
   canStart = true,
+  pending,
   resetAction,
 }: CampaignProgressCardProps) {
   const processed = sent + failed;
@@ -114,19 +112,16 @@ export default function CampaignProgressCard({
       variant="metric"
       action={
         <div className="flex items-center gap-2">
-          <Button
+          <TextButton
             type="button"
-            variant="outline"
+            variant="black"
+            className="w-22"
+            pending={pending}
             disabled={!running && !canStart}
             onClick={running || paused ? onStop : onSetup}
           >
-            {running ? (
-              <SquareIcon size={28} aria-hidden className="size-5" />
-            ) : (
-              <PlayIcon size={28} aria-hidden className="size-5" />
-            )}
-            {running ? "Pause Bulking" : paused ? "Resume Bulking" : "Start Bulking"}
-          </Button>
+            {running ? "Pause" : paused ? "Resume" : "Start"}
+          </TextButton>
           {resetAction}
         </div>
       }

@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import Image from "next/image";
+import { usePendingActions } from "@/hooks/use-pending-actions";
 import toast from "react-hot-toast";
 import { LuFlaskConical } from "react-icons/lu";
 import ConfirmationDialog from "@/components/common/confirmation-dialog";
@@ -33,7 +34,9 @@ export default function ServerApis({
 }) {
   const [editor, setEditor] = useState<{ server?: ServerApi }>();
   const [remove, setRemove] = useState<ServerApi>();
-  const [busy, setBusy] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { pending, markPending } = usePendingActions<"test">();
   const [invalid, setInvalid] = useState<Record<string, string>>({});
   const id = useId();
   const records = new Map(servers?.map((s) => [s.id, s]));
@@ -44,7 +47,7 @@ export default function ServerApis({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    setBusy("save");
+    setSaving(true);
     try {
       await mailboxRequest("/server", "PUT", {
         ...Object.fromEntries(new FormData(form)),
@@ -63,11 +66,12 @@ export default function ServerApis({
       if (fields.length) shakeInvalidForm(form);
       toast.error(message);
     } finally {
-      setBusy(undefined);
+      setSaving(false);
     }
   }
   async function action(key: string, test: boolean) {
-    setBusy(test ? key : "delete");
+    if (test) markPending(key, "test");
+    else setDeleting(true);
     try {
       await mailboxRequest(
         "/server/" + key + (test ? "/test" : ""),
@@ -80,7 +84,8 @@ export default function ServerApis({
         error instanceof Error ? error.message : "Server request failed.",
       );
     } finally {
-      setBusy(undefined);
+      if (test) markPending(key);
+      else setDeleting(false);
       reload?.();
     }
   }
@@ -127,7 +132,7 @@ export default function ServerApis({
             label: "Status",
             render: ({ id }) => {
               const s = records.get(id);
-              const testing = busy === id;
+              const testing = pending.has(id);
               return (
                 <div>
                   <Badge
@@ -169,13 +174,13 @@ export default function ServerApis({
           <Button
             variant="iconOnly"
             size="icon-xs"
-            disabled={!!busy}
-            aria-busy={busy === id}
+            disabled={pending.has(id)}
+            aria-busy={pending.has(id)}
             aria-label={`Test ${name}`}
             title="Test server API"
             onClick={() => void action(id, true)}
           >
-            {busy === id ? (
+            {pending.has(id) ? (
               <Spinner />
             ) : (
               <LuFlaskConical className="size-5 text-purple-600 dark:text-purple-400" />
@@ -191,7 +196,7 @@ export default function ServerApis({
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open && !busy) close();
+            if (!open && !saving) close();
           }}
         >
           <FormDialogContent
@@ -209,7 +214,7 @@ export default function ServerApis({
                       name={key}
                       type={key === "api" ? "url" : "text"}
                       required
-                      disabled={!!busy}
+                      disabled={saving}
                       autoComplete="off"
                       defaultValue={editor.server?.[key]}
                       placeholder={
@@ -231,18 +236,18 @@ export default function ServerApis({
                   type="button"
                   variant="outline"
                   onClick={close}
-                  disabled={!!busy}
+                  disabled={saving}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   className="w-full sm:w-32"
-                  disabled={!!busy}
-                  aria-busy={busy === "save"}
+                  disabled={saving}
+                  aria-busy={saving}
                   aria-label="Save Server"
                 >
-                  {busy === "save" ? <Spinner /> : "Save Server"}
+                  {saving ? <Spinner /> : "Save Server"}
                 </Button>
               </DialogFooter>
             </form>
@@ -253,11 +258,11 @@ export default function ServerApis({
         <ConfirmationDialog
           open
           onOpenChange={(open) => {
-            if (!open && !busy) setRemove(undefined);
+            if (!open && !deleting) setRemove(undefined);
           }}
           title={`Delete "${remove.name}"?`}
           description="Remove this server API permanently."
-          pending={!!busy}
+          pending={deleting}
           confirmLabel="Delete"
           onConfirm={() => void action(remove.id, false)}
         />

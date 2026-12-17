@@ -40,11 +40,12 @@ export function SendEmailSkeleton() {
             <div key={index} className={index < 3 ? "space-y-2 lg:col-span-2" : "space-y-2 lg:col-span-3"}>
               <div className={`h-5 w-20 ${placeholder}`} />
               <div className={`h-11 w-full rounded-lg ${placeholder}`} />
+              {index === 4 && <div className={`h-5 w-32 ${placeholder}`} />}
             </div>
           ))}
         </div>
         <div className="flex justify-end">
-          <div className={`h-11 w-32 rounded-lg ${placeholder}`} />
+          <div className={`h-11 w-40 rounded-lg ${placeholder}`} />
         </div>
       </div>
     </ComponentCard>

@@ -44,7 +44,7 @@ export const composeSchema = (templates: MailProfileData["templates"] = [], subj
     ] as const;
     for (const { name, definitions } of groups) for (const field of definitions) {
       const value = (name === "subjectFields"
-        ? values.subjectFields[field.key] ?? values.fields[field.key]
+        ? values.fields[field.key] ?? values.subjectFields[field.key]
         : values.fields[field.key])?.trim() ?? "";
       const limit = Number(field.maxCharacters);
       let message: string | undefined;
@@ -73,10 +73,10 @@ export const composeSchema = (templates: MailProfileData["templates"] = [], subj
         message = "Enter a valid date.";
       }
       if (message)
-        ctx.addIssue({ code: "custom", path: [name, field.key], message });
+        ctx.addIssue({ code: "custom", path: [Object.hasOwn(values.fields, field.key) ? "fields" : name, field.key], message });
     }
     const rendered = selectedSubject?.subject.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_, key: string) =>
-      (values.subjectFields[key] ?? values.fields[key] ?? "").trim());
+      (values.fields[key] ?? values.subjectFields[key] ?? "").trim());
     if (rendered && rendered.length > subjectLimit) {
       ctx.addIssue({ code: "custom", path: ["subject"], message: "The completed subject exceeds 78 characters." });
     }

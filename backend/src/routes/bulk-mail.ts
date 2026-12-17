@@ -1,3 +1,4 @@
+import { emailPattern, normalizedEmails, leadFields } from "../services/mail-leads.ts";
 import { bulkMailPolicy } from "../services/bulk-mail-policy.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
@@ -9,15 +10,6 @@ import { session } from "./auth.ts";
 
 export const bulkMailRouter = Router();
 const fail = (res: Response, status: number, message: string) => res.status(status).json({ error: { message } });
-const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
-const poolEmails = `CASE WHEN jsonb_typeof(details->'correspondentEmails')='array'
-  THEN details->'correspondentEmails' ELSE jsonb_build_array(details->>'correspondentEmail') END`;
-const normalizedEmails = `ARRAY(
-  SELECT lower(btrim(value #>> '{}')) AS email
-  FROM jsonb_array_elements(${poolEmails}) WITH ORDINALITY AS addresses(value, position)
-  WHERE jsonb_typeof(value)='string' AND btrim(value #>> '{}') ~* $1
-  GROUP BY 1 ORDER BY min(position)
-)`;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const resetDelayMs = 10000;
 const resetKey = (authorization: string, ticket: string) =>
@@ -142,6 +134,10 @@ bulkMailRouter.post("/run", async (req, res) => {
   try {
     await client.query("BEGIN");
     const { rows: [settings] } = await client.query(`SELECT daily_limit FROM tottyn_mail.settings FOR UPDATE`);
+    if ((await client.query("SELECT 1 FROM tottyn_mail.sends WHERE status='sending' LIMIT 1")).rowCount) {
+      await client.query("ROLLBACK");
+      return fail(res, 409, "Wait for the current mailbox send to finish.");
+    }
     const { rows: [active] } = await client.query("SELECT EXISTS(SELECT 1 FROM tottyn_mail.bulk_runs WHERE status IN ('running','paused')) active");
     if (active.active) { await client.query("ROLLBACK"); return fail(res, 409, "A bulk campaign is already active."); }
     const { rows: [pendingReset] } = await client.query("SELECT EXISTS(SELECT 1 FROM tottyn_mail.bulk_runs WHERE status='completed') pending");
@@ -202,7 +198,7 @@ bulkMailRouter.post("/run", async (req, res) => {
       }
       const {template,subject,sender} = campaignSettings[campaignIndex];
       const lead = plan[i].lead, email = plan[i].email;
-      const values: Record<string,string> = { serialNo: lead.serial_number, serialNumber: lead.serial_number, correspondentName: lead.details.correspondentName ?? "", correspondentEmail: email, correspondentPhone: lead.details.correspondentPhone ?? "", correspondentAddress: lead.details.correspondentAddress ?? "" };
+      const values = leadFields(lead, email);
       const render = (text: string, defs: any[], html=false) => text.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_:string,key:string) => {
         if (!defs.some((d:any)=>d.key===key) && !Object.hasOwn(values,key)) throw new Error(`Template field ${key} is not available.`);
         const value=values[key]; if (value===undefined) throw new Error(`Template field ${key} is not available.`);

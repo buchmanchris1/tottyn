@@ -1,3 +1,5 @@
+import { updateSendingSettings } from "./sending-settings.ts";
+import { emailPattern, nextMailLead, removeLeadRecipient } from "../services/mail-leads.ts";
 import { serverApis } from "./server-apis.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
@@ -9,8 +11,6 @@ import { session } from "./auth.ts";
 
 export const mailboxesRouter = Router();
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
-const emailPattern =
-  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 const hostname =
   /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z][a-z\d-]{1,62}$/i;
 const presets = {
@@ -77,12 +77,20 @@ mailboxesRouter.get("/", async (_req, res) => {
   });
 });
 
+mailboxesRouter.get("/lead", async (_req, res) => {
+  if (!requireRole(res, ["Admin", "Tester"])) return;
+  return res.json({ lead: await nextMailLead(postgres) });
+});
+
 mailboxesRouter.post("/send", async (req, res) => {
   if (!requireRole(res, ["Admin", "Tester"])) return;
   if (!mailboxKey()) return fail(res, 503, "Mailbox encryption is unavailable. Check the backend SMTP encryption configuration.");
   const input = req.body ?? {};
   const recipient = cleanText(input.recipient, 254).toLowerCase();
-  const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+  const { leadVersion } = input;
+  if (leadVersion !== undefined && (typeof leadVersion !== "string" || !/^[a-f0-9]{32}$/.test(leadVersion))) {
+    return fail(res, 422, "Refresh the lead and try again.", ["recipient"]);
+  }
   if (!emailPattern.test(recipient)) return fail(res, 422, "Enter a valid recipient email address.", ["recipient"]);
   const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
   if (typeof input.template !== "string" || !uuid.test(input.template) ||
@@ -151,6 +159,24 @@ mailboxesRouter.post("/send", async (req, res) => {
       await client.query("ROLLBACK");
       return fail(res, 429, "Please wait for the sending cooldown to finish.");
     }
+    // The settings lock serializes claims with other sends and bulk starts.
+    const lead = leadVersion ? await nextMailLead(client) : null;
+    if (leadVersion) {
+      if (!lead || lead.version !== leadVersion || lead.recipient !== recipient) {
+        await client.query("ROLLBACK");
+        return fail(res, 409, "The leads pool changed. Review the new recipient before sending.", ["recipient"]);
+      }
+      const busy = await client.query(
+        `SELECT 1 FROM tottyn_mail.sends WHERE status='sending' AND recipient=$1
+         UNION ALL SELECT 1 FROM tottyn_mail.bulk_recipients
+         WHERE status IN ('queued','sending','review') AND lead_serial_number=$2 AND recipient=$1 LIMIT 1`,
+        [recipient, lead.fields.serialNumber],
+      );
+      if (busy.rowCount) {
+        await client.query("ROLLBACK");
+        return fail(res, 409, "This recipient is already being processed.");
+      }
+    }
     const { rows: [account] } = await client.query<Omit<MailSend, "job_id" | "recipient" | "sender_name" | "subject" | "body">>(`SELECT a.id,a.email,a.host,a.port,a.username,a.secret,a.provider,a.revision FROM tottyn_mail.accounts a
       WHERE NOT EXISTS (SELECT 1 FROM tottyn_mail.sends x WHERE x.account_id=a.id AND x.status='sending')
         AND NOT EXISTS (SELECT 1 FROM tottyn_mail.tests x WHERE x.account_id=a.id AND x.status='sending')
@@ -196,12 +222,15 @@ mailboxesRouter.post("/send", async (req, res) => {
         "SELECT cooldown_min,cooldown_max FROM tottyn_mail.settings FOR UPDATE");
       const cooldownSeconds = randomInt(limits.cooldown_min, limits.cooldown_max + 1);
       const acceptedAt=new Date();
-      await completion.query("UPDATE tottyn_mail.sends SET status='sent',outcome='sent',sent_at=$2,smtp_accepted_at=$2,finalized_at=clock_timestamp(),message=NULL WHERE id=$1 AND status='sending'", [job.id,acceptedAt]);
+      const sent = await completion.query("UPDATE tottyn_mail.sends SET status='sent',outcome='sent',sent_at=$2,smtp_accepted_at=$2,finalized_at=clock_timestamp(),message=NULL WHERE id=$1 AND status='sending'", [job.id,acceptedAt]);
+      const removed = lead && sent.rowCount
+        ? await removeLeadRecipient(completion, lead.fields.serialNumber, recipient, lead.version)
+        : false;
       await completion.query(
         "UPDATE tottyn_mail.settings SET next_send_at=now()+$1::integer*interval '1 second',cooldown_seconds=$1",
         [cooldownSeconds]);
       await completion.query("COMMIT");
-      return res.json({ status: "sent", cooldownSeconds });
+      return res.json({ status: "sent", cooldownSeconds, poolChanged: Boolean(lead && !removed) });
     } catch (error) {
       await completion.query("ROLLBACK");
       throw error;
@@ -212,31 +241,7 @@ mailboxesRouter.post("/send", async (req, res) => {
   } finally { if (!clientReleased) client.release(); }
 });
 
-mailboxesRouter.patch("/settings", async (req, res) => {
-  if (!requireRole(res, ["Developer"])) return;
-  const { dailyLimit, cooldownMin, cooldownMax } = req.body ?? {};
-  if (
-    !Number.isInteger(dailyLimit) ||
-    dailyLimit < 1 ||
-    dailyLimit > 100000 ||
-    !Number.isInteger(cooldownMin) ||
-    !Number.isInteger(cooldownMax) ||
-    cooldownMin < 30 ||
-    cooldownMax > 90 ||
-    cooldownMin > cooldownMax
-  ) {
-    return fail(
-      res,
-      422,
-      "Enter a daily limit from 1 to 100,000 and a cooldown range from 30 to 90 seconds.",
-    );
-  }
-  await postgres.query(
-    "UPDATE tottyn_mail.settings SET daily_limit=$1,cooldown_min=$2,cooldown_max=$3",
-    [dailyLimit, cooldownMin, cooldownMax],
-  );
-  return res.sendStatus(204);
-});
+mailboxesRouter.patch("/settings", updateSendingSettings("settings"));
 
 mailboxesRouter.put("/account", async (req, res) => {
   if (!requireRole(res, ["Developer"])) return;

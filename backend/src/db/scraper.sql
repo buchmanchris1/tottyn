@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS tottyn_scraper.leads (
   added_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE INDEX IF NOT EXISTS leads_pool_order ON tottyn_scraper.leads (added_at, serial_number);
+
 UPDATE tottyn_scraper.leads
 SET details = details - 'correspondentFax'
 WHERE details ? 'correspondentFax';

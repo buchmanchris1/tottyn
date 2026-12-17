@@ -68,7 +68,7 @@ export default function BmailerResetButton({ allowed, onReset }: { allowed: bool
   }
 
   return <>
-    <Button type="button" variant="outline" disabled={!allowed} className="w-22 shrink-0" onClick={() => void prepare()}>
+    <Button type="button" variant="destructive" disabled={!allowed} className="w-22 shrink-0" onClick={() => void prepare()}>
         Reset
     </Button>
     {open && <ConfirmationDialog open onOpenChange={(nextOpen) => {

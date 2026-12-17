@@ -1,3 +1,4 @@
+import { removeLeadRecipient } from "./mail-leads.ts";
 import { bulkMailPolicy } from "./bulk-mail-policy.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
@@ -133,24 +134,7 @@ async function finish(job: Job, lease: string, error: unknown, acceptedAt: Date 
         }
       }
     } else if (!message) {
-      await client.query("SELECT serial_number FROM tottyn_scraper.leads WHERE serial_number=$1 FOR UPDATE",[job.lead_serial_number]);
-      await client.query(`WITH remaining AS (
-        SELECT COALESCE(jsonb_agg(e.email ORDER BY e.position), '[]'::jsonb) AS emails
-        FROM tottyn_scraper.leads l CROSS JOIN LATERAL jsonb_array_elements_text(
-          CASE WHEN jsonb_typeof(l.details->'correspondentEmails')='array' THEN l.details->'correspondentEmails'
-            ELSE jsonb_build_array(l.details->>'correspondentEmail') END
-        ) WITH ORDINALITY AS e(email, position)
-        WHERE l.serial_number=$1 AND btrim(e.email)<>'' AND lower(btrim(e.email))<>lower($2)
-      )
-      UPDATE tottyn_scraper.leads l
-      SET details=(l.details-'correspondentEmail') || jsonb_build_object('correspondentEmails', remaining.emails)
-        || CASE WHEN remaining.emails->0 IS NULL THEN '{}'::jsonb
-                ELSE jsonb_build_object('correspondentEmail', remaining.emails->0) END
-      FROM remaining WHERE l.serial_number=$1`,[job.lead_serial_number,job.recipient]);
-      await client.query(`DELETE FROM tottyn_scraper.leads WHERE serial_number=$1 AND NOT EXISTS (
-        SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(details->'correspondentEmails')='array' THEN details->'correspondentEmails'
-          WHEN NULLIF(details->>'correspondentEmail','') IS NOT NULL THEN jsonb_build_array(details->>'correspondentEmail') ELSE '[]'::jsonb END) e
-        WHERE btrim(e)<>'' )`,[job.lead_serial_number]);
+      await removeLeadRecipient(client, job.lead_serial_number, job.recipient);
       await client.query("UPDATE tottyn_mail.bulk_runs SET sent_count=sent_count+1,updated_at=now() WHERE id=$1",[job.run_id]);
     }
     if (!shouldRetry) await notifyBulkProgress(client, job.run_id);

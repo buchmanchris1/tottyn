@@ -1,10 +1,6 @@
 import ComponentCard from "@/components/common/component-card";
-import { Button } from "@/components/ui/button";
+import { TextButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  IoPlay as PlayIcon,
-  IoSquare as StopIcon,
-} from "react-icons/io5";
 import type { ApexOptions } from "apexcharts";
 import { useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
@@ -44,6 +40,7 @@ interface ProgressCardProps {
   action: "start" | "stop" | "resume";
   disabled: boolean;
   onAction: () => void;
+  pending: boolean;
   resetAction?: ReactNode;
 }
 
@@ -81,6 +78,7 @@ export default function ProgressCard({
   action,
   disabled,
   onAction,
+  pending,
   resetAction,
 }: ProgressCardProps) {
   const processed = total - remaining;
@@ -93,10 +91,16 @@ export default function ProgressCard({
       variant="metric"
       action={
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" disabled={disabled} onClick={onAction}>
-            {action === "stop" ? <StopIcon className="size-5" /> : <PlayIcon className="size-5" />}
-            {action === "stop" ? "Stop Scraping" : action === "resume" ? "Resume Scraping" : "Start Scraping"}
-          </Button>
+          <TextButton
+            type="button"
+            variant="black"
+            className="w-22"
+            pending={pending}
+            disabled={disabled}
+            onClick={onAction}
+          >
+            {action === "stop" ? "Pause" : action === "resume" ? "Resume" : "Start"}
+          </TextButton>
           {resetAction}
         </div>
       }

@@ -9,7 +9,7 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
     return NextResponse.json({ error: { message: "Invalid request origin." } }, { status: 403 });
   }
   const path = (await params).path?.join("/") ?? "";
-  if (path && !/^(settings|server\/settings|send|(?:account|server)(?:\/[\da-f-]{36}(?:\/test)?)?)$/i.test(path)) {
+  if (path && !/^(settings|server\/settings|send|lead|(?:account|server)(?:\/[\da-f-]{36}(?:\/test)?)?)$/i.test(path)) {
     return new NextResponse(null, { status: 404 });
   }
   try {

@@ -147,7 +147,7 @@ export default function LeadsPool() {
       action={<div className="flex flex-wrap items-center gap-3">
         <input ref={uploadInput} type="file" accept=".xlsx" className="hidden" aria-label="Choose Excel workbook"
           onChange={(event) => void selectWorkbook(event.currentTarget.files?.[0])} />
-        <Button type="button" variant="outline" disabled={uploading} className="relative w-22 shrink-0" aria-busy={uploading}
+        <Button type="button" variant="black" disabled={uploading} className="relative w-22 shrink-0" aria-busy={uploading}
           onClick={() => uploadInput.current?.click()}>
           <span className={uploading ? "invisible" : undefined}>Upload</span>
           {uploading && <Spinner className="absolute" aria-hidden="true" />}

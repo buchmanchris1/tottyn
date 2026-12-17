@@ -16,7 +16,7 @@ export default function ScraperSkeleton() {
       </ComponentCard>
       <ComponentCard title="Scraping" variant="metric" action={
         <div className="flex flex-wrap items-center gap-3">
-          <Skeleton className="h-10 w-36" />
+          <Skeleton className="h-10 w-22" />
           <Skeleton className="h-10 w-22" />
         </div>
       }>

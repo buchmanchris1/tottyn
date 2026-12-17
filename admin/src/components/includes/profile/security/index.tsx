@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/button";
 import ComponentCard from "@/components/common/component-card";
-import { IoPencil as PencilIcon } from "react-icons/io5";
 import { useState } from "react";
 import ChangePasswordModal from "./change-password-modal";
 import SecurityItem from "./security-item";
@@ -22,12 +21,10 @@ export default function SecuritySection({
           action={
             <Button
               type="button"
-              variant="outline"
+              variant="black"
               onClick={() => setIsModalOpen(true)}
-              className="gap-2"
             >
-              <PencilIcon size={21} className="size-5" />
-              <span>Change Password</span>
+              Change Password
             </Button>
           }
         />
