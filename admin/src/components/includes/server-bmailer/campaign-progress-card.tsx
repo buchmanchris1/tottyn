@@ -28,11 +28,18 @@ const workflowNodes = [
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
-const labels = ["Sent", "Failed", "Remaining"];
+const labels = [
+  "Queued",
+  "Accepted",
+  "Delivered",
+  "Bounced",
+  "Failed",
+  "Unsubscribed",
+] as const;
 const options: ApexOptions = {
   chart: { fontFamily: "Outfit, sans-serif", sparkline: { enabled: true } },
-  labels,
-  colors: ["#465fff", "#7592ff", "#dde8ff"],
+  labels: [...labels],
+  colors: ["#98a2b3", "#465fff", "#00d66f", "#ff8904", "#fb2c36", "#bf79f9"],
   stroke: { width: 0 },
   legend: { show: false },
   dataLabels: { enabled: false },
@@ -40,34 +47,50 @@ const options: ApexOptions = {
   plotOptions: { pie: { expandOnClick: false, donut: { size: "72%" } } },
 };
 
-function CampaignTimer({ elapsedMs, live }: { elapsedMs: number; live: boolean }) {
+function CampaignTimer({
+  elapsedMs,
+  live,
+}: {
+  elapsedMs: number;
+  live: boolean;
+}) {
   const [additionalMs, setAdditionalMs] = useState(0);
   useEffect(() => {
     if (!live) return;
     const anchor = performance.now();
-    const timer = window.setInterval(() => setAdditionalMs(performance.now() - anchor), 250);
+    const timer = window.setInterval(
+      () => setAdditionalMs(performance.now() - anchor),
+      250,
+    );
     return () => window.clearInterval(timer);
   }, [live]);
 
   const time = Math.floor((elapsedMs + additionalMs) / 1000);
 
-  const display = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60]
+  const display = [
+    Math.floor(time / 3600),
+    Math.floor(time / 60) % 60,
+    time % 60,
+  ]
     .map((part) => String(part).padStart(2, "0"))
     .join(":");
   return (
-    <p role="timer" title="Active campaign time, excluding pauses" aria-label={`Active campaign time ${display}`} className="whitespace-nowrap text-center text-sm text-gray-500 tabular-nums dark:text-gray-400">
+    <p
+      role="timer"
+      title="Active campaign time, excluding pauses"
+      aria-label={`Active campaign time ${display}`}
+      className="text-center text-sm whitespace-nowrap text-gray-500 tabular-nums dark:text-gray-400"
+    >
       {display}
     </p>
   );
 }
 
 interface CampaignProgressCardProps {
+  statuses: Record<Lowercase<(typeof labels)[number]>, number>;
   target: number;
   campaignType?: "live" | "existing";
   campaignTargets?: number[];
-  sent: number;
-  failed: number;
-  needsReview: number;
   running: boolean;
   paused?: boolean;
   elapsedMs?: number;
@@ -82,9 +105,7 @@ export default function CampaignProgressCard({
   target,
   campaignType,
   campaignTargets = [],
-  sent,
-  failed,
-  needsReview,
+  statuses,
   running,
   paused = false,
   elapsedMs = 0,
@@ -94,17 +115,28 @@ export default function CampaignProgressCard({
   pending,
   resetAction,
 }: CampaignProgressCardProps) {
-  const processed = sent + failed;
-  const remaining = Math.max(0, target - processed);
-  const percent = target
-    ? Math.min(100, Math.floor((processed / target) * 100))
-    : 0;
-  const stats = [
-    { label: labels[0], value: sent, dot: "bg-brand-500" },
-    { label: labels[1], value: failed, dot: "bg-brand-400" },
-    { label: labels[2], value: remaining, dot: "bg-brand-100" },
-    { label: "Needs review", value: needsReview, dot: "bg-gray-400" },
+  const series = [
+    statuses.queued,
+    statuses.accepted,
+    statuses.delivered,
+    statuses.bounced,
+    statuses.failed,
+    statuses.unsubscribed,
   ];
+  const total = series.reduce((sum, count) => sum + count, 0);
+  const dots = [
+    "bg-gray-400",
+    "bg-brand-500",
+    "bg-green-500",
+    "bg-orange-400",
+    "bg-red-500",
+    "bg-purple-400",
+  ];
+  const stats = labels.map((label, i) => ({
+    label,
+    value: series[i],
+    dot: dots[i],
+  }));
 
   return (
     <ComponentCard
@@ -130,11 +162,11 @@ export default function CampaignProgressCard({
         <WorkflowLoader running={running} nodes={workflowNodes} />
         <div className="relative mx-auto w-full max-w-60">
           <div aria-hidden="true" className="aspect-square">
-            {target ? (
+            {total ? (
               <ReactApexChart
                 type="donut"
                 options={options}
-                series={[sent, failed, remaining]}
+                series={series}
                 width="100%"
                 height="100%"
               />
@@ -144,23 +176,57 @@ export default function CampaignProgressCard({
           </div>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <p className="text-heading-five font-semibold text-gray-800 tabular-nums dark:text-white/90">
-              {percent}%
+              {total.toLocaleString("en")}
             </p>
-            <CampaignTimer key={`${elapsedMs}:${running}`} elapsedMs={elapsedMs} live={running} />
+            {running || paused ? (
+              <CampaignTimer
+                key={`${elapsedMs}:${running}`}
+                elapsedMs={elapsedMs}
+                live={running}
+              />
+            ) : (
+              <span className="text-sm text-gray-500 dark:text-gray-400">
+                Recipients
+              </span>
+            )}
           </div>
         </div>
       </div>
-      {campaignType && <div className="flex justify-end">
-        <div className="flex w-fit flex-col items-start gap-1 text-sm text-gray-500 dark:text-gray-400">
-        <p>Automation type <strong className="ms-1 font-semibold text-gray-800 dark:text-gray-100">{campaignType === "live" ? "Single Bulking" : "Multiple Bulking"}</strong></p>
-        {campaignType === "live" ? (
-          <p>Target <strong className="ms-1 font-semibold text-gray-800 tabular-nums dark:text-gray-100">{(campaignTargets[0] ?? target).toLocaleString("en")}</strong></p>
-        ) : campaignTargets.map((campaignTarget, index) => (
-          <p key={index}>Campaign {index + 1} Target <strong className="ms-1 font-semibold text-gray-800 tabular-nums dark:text-gray-100">{campaignTarget.toLocaleString("en")}</strong></p>
-        ))}
+      {campaignType && (
+        <div className="flex justify-end">
+          <div className="flex w-fit flex-col items-start gap-1 text-sm text-gray-500 dark:text-gray-400">
+            <p>
+              Automation type{" "}
+              <strong className="ms-1 font-semibold text-gray-800 dark:text-gray-100">
+                {campaignType === "live"
+                  ? "Single Bulking"
+                  : "Multiple Bulking"}
+              </strong>
+            </p>
+            {campaignType === "live" ? (
+              <p>
+                Target{" "}
+                <strong className="ms-1 font-semibold text-gray-800 tabular-nums dark:text-gray-100">
+                  {(campaignTargets[0] ?? target).toLocaleString("en")}
+                </strong>
+              </p>
+            ) : (
+              campaignTargets.map((campaignTarget, index) => (
+                <p key={index}>
+                  Campaign {index + 1} Target{" "}
+                  <strong className="ms-1 font-semibold text-gray-800 tabular-nums dark:text-gray-100">
+                    {campaignTarget.toLocaleString("en")}
+                  </strong>
+                </p>
+              ))
+            )}
+          </div>
         </div>
-      </div>}
-      <dl className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
+      )}
+      <h4 className="font-medium text-gray-800 dark:text-white/90">
+        Latest campaign
+      </h4>
+      <dl className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
         {stats.map(({ label, value, dot }) => (
           <Card key={label} variant="stat" size="sm">
             <dt className="flex items-center gap-2 text-sm font-medium text-gray-500 dark:text-gray-400">

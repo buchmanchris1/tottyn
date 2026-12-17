@@ -131,7 +131,7 @@ export default function SmtpAccounts() {
       />
       <ServerApis servers={data.servers} reload={reload} />
       <SendingSettings settings={data.settings} mailboxCount={data.accounts.length} onSaved={reload} />
-      <SendingSettings server settings={data.serverSettings} mailboxCount={data.servers.filter(s=>s.status==="passed").length} onSaved={reload} />
+      <SendingSettings server settings={data.serverSettings} mailboxCount={data.servers.length} onSaved={reload} />
       {editor && <AccountDialog account={editor.account} onClose={() => setEditor(undefined)}
         onSaved={() => { setEditor(undefined); reload(); }} />}
       {pendingDelete && <ConfirmationDialog open onOpenChange={(open) => { if (!open && !deleting) setPendingDelete(undefined); }}

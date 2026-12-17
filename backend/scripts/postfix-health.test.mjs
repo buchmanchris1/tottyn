@@ -11,7 +11,7 @@ process.env.REDIS_URL = "rediss://localhost";
 const { testServer } = await import("../src/routes/server-apis.ts");
 const spec = JSON.parse(await readFile(new URL("../docs/postfix-health.openapi.json", import.meta.url), "utf8"));
 
-test("Postfix readiness contract uses only GET /test and rejects private destinations", async t => {
+test("Server health and Postfix readiness use credential-free GET and reject private destinations", async t => {
   const base = spec.servers[0].url;
   let address = "8.8.8.8";
   t.mock.method(Resolver.prototype, "resolve4", async () => [address]);
@@ -32,11 +32,14 @@ test("Postfix readiness contract uses only GET /test and rejects private destina
       code = Number(status);
       assert.equal(await testServer(base + "/"), code);
     }
+    assert.ok(spec.paths["/health"].get);
+    assert.equal(await testServer(base, "health"), code);
     await assert.rejects(testServer("http://example.invalid"));
+    await assert.rejects(testServer("https://user:dummy@example.invalid"));
     await assert.rejects(testServer(base + "?token=dummy"));
     address = "127.0.0.1";
     await assert.rejects(testServer(base));
-    assert.deepEqual(calls, [base + "/test", base + "/test"]);
+    assert.deepEqual(calls, [base + "/test", base + "/test", base + "/health"]);
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();

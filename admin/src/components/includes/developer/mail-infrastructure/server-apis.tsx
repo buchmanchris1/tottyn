@@ -20,9 +20,16 @@ import { MailboxError, mailboxRequest } from "./data";
 export type ServerApi = {
   id: string;
   name: string;
-  api: string;
-  status: "passed" | "failed" | null;
-  message: string | null;
+  origin: string;
+  connectivity: "reachable" | "unreachable" | "untested";
+  health: "healthy" | "failed" | "untested";
+  readiness: "ready" | "not_ready" | "untested";
+  checkedAt: string | null;
+  dailyLimit: number;
+  usedToday: number;
+  deliveryAuthorized: boolean;
+  deliveryTest: "unverified" | "verified";
+  deliveryHold: string;
 };
 
 export default function ServerApis({
@@ -77,7 +84,9 @@ export default function ServerApis({
         "/server/" + key + (test ? "/test" : ""),
         test ? "POST" : "DELETE",
       );
-      toast.success(test ? "Server API test passed." : "Server API deleted.");
+      toast.success(
+        test ? "Health and readiness checks passed." : "Server API deleted.",
+      );
       if (!test) setRemove(undefined);
     } catch (error) {
       toast.error(
@@ -124,50 +133,97 @@ export default function ServerApis({
             label: "API",
             render: ({ id }) => (
               <span className="block max-w-80 break-all whitespace-normal">
-                {records.get(id)?.api}
+                {records.get(id)?.origin}
               </span>
             ),
           },
           {
-            label: "Status",
+            label: "Diagnostics",
             render: ({ id }) => {
-              const s = records.get(id);
-              const testing = pending.has(id);
+              const server = records.get(id);
+              if (!server) return null;
+              if (pending.has(id))
+                return (
+                  <Badge color="warning" size="sm">
+                    Checking
+                  </Badge>
+                );
               return (
-                <div>
+                <div className="space-y-1">
                   <Badge
                     size="sm"
-                    className="rounded-full"
                     color={
-                      testing
-                        ? "warning"
-                        : s?.status === "passed"
-                          ? "success"
-                          : s?.status === "failed"
-                            ? "error"
-                            : "gray"
+                      server.connectivity === "reachable"
+                        ? "success"
+                        : server.connectivity === "unreachable"
+                          ? "error"
+                          : "gray"
                     }
                   >
-                    <span
-                      aria-hidden
-                      className="size-1.5 rounded-full bg-current"
-                    />
-                    {testing
-                      ? "Testing"
-                      : s?.status === "passed"
-                        ? "Live"
-                        : s?.status === "failed"
-                          ? "Test failed"
-                          : "Not tested"}
+                    {server.connectivity === "reachable"
+                      ? "Reachable"
+                      : server.connectivity === "unreachable"
+                        ? "Unreachable"
+                        : "Not checked"}
                   </Badge>
-                  {!testing && s?.message && (
-                    <span className="mt-1 block max-w-64 text-xs whitespace-normal text-red-600 dark:text-red-400">
-                      {s.message}
-                    </span>
+                  <p>
+                    Health ·{" "}
+                    {server.health === "untested"
+                      ? "Not checked"
+                      : server.health === "healthy"
+                        ? "Healthy"
+                        : "Failed"}
+                  </p>
+                  <p>
+                    Readiness ·{" "}
+                    {server.readiness === "untested"
+                      ? "Not checked"
+                      : server.readiness === "ready"
+                        ? "Ready"
+                        : "Not ready"}
+                  </p>
+                  {server.checkedAt && (
+                    <time
+                      className="text-xs text-gray-500 dark:text-gray-400"
+                      dateTime={server.checkedAt}
+                    >
+                      {new Date(server.checkedAt).toLocaleString()}
+                    </time>
                   )}
                 </div>
               );
             },
+          },
+          {
+            label: "Delivery",
+            render: ({ id }) => {
+              const server = records.get(id);
+              const authorized =
+                server?.deliveryAuthorized && !server.deliveryHold;
+              return (
+                <div title={server?.deliveryHold} className="space-y-1">
+                  <Badge size="sm" color={authorized ? "success" : "warning"}>
+                    {authorized ? "Authorized" : "Not authorized"}
+                  </Badge>
+                  <p>
+                    Delivery test ·{" "}
+                    {server?.deliveryTest === "verified"
+                      ? "Verified"
+                      : "Unverified"}
+                  </p>
+                </div>
+              );
+            },
+          },
+          {
+            label: "Daily limit",
+            render: ({ id }) =>
+              records.get(id)?.dailyLimit?.toLocaleString() ?? "—",
+          },
+          {
+            label: "Used today",
+            render: ({ id }) =>
+              records.get(id)?.usedToday?.toLocaleString() ?? "—",
           },
         ]}
         renderExtraAction={({ id, name }) => (
@@ -176,8 +232,8 @@ export default function ServerApis({
             size="icon-xs"
             disabled={pending.has(id)}
             aria-busy={pending.has(id)}
-            aria-label={`Test ${name}`}
-            title="Test server API"
+            aria-label={`Check health and readiness for ${name}`}
+            title="Check health and readiness without sending mail"
             onClick={() => void action(id, true)}
           >
             {pending.has(id) ? (
@@ -207,19 +263,23 @@ export default function ServerApis({
                 {(["name", "api"] as const).map((key) => (
                   <Field key={key} data-invalid={!!invalid[key]}>
                     <FieldLabel htmlFor={id + key}>
-                      {key === "name" ? "Server name" : "API"}
+                      {key === "name" ? "Server name" : "Public API base URL"}
                     </FieldLabel>
                     <Input
                       id={id + key}
                       name={key}
                       type={key === "api" ? "url" : "text"}
-                      required
+                      required={key === "name" || !editor.server}
                       disabled={saving}
                       autoComplete="off"
-                      defaultValue={editor.server?.[key]}
+                      defaultValue={
+                        key === "name" ? editor.server?.name : undefined
+                      }
                       placeholder={
                         key === "api"
-                          ? "https://mail.example.com/api"
+                          ? editor.server
+                            ? "Leave blank to keep the current URL"
+                            : "https://mail.example.com/api"
                           : undefined
                       }
                       aria-invalid={!!invalid[key]}

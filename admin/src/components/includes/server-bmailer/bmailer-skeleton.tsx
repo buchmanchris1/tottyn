@@ -14,29 +14,29 @@ function StatSkeleton() {
 
 export default function BmailerSkeleton() {
   return (
-    <div role="status" aria-label="Loading Server BMailer" className="space-y-6 motion-safe:animate-pulse">
+    <div
+      role="status"
+      aria-label="Loading Server BMailer"
+      className="space-y-6 motion-safe:animate-pulse"
+    >
       <ComponentCard title="Server Quota" variant="metric">
-        <div className="space-y-4">
-          <div className="flex items-end justify-between gap-2">
-            <div className={`h-8 w-28 ${bar}`} />
-            <div className={`h-4 w-12 ${bar}`} />
-          </div>
-          <div className={`h-1.5 w-full ${bar}`} />
-          <div className="flex justify-between gap-2">
-            <div className={`h-4 w-16 ${bar}`} />
-            <div className={`h-4 w-24 ${bar}`} />
-          </div>
+        <div className={`h-11 w-full ${bar}`} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {Array.from({ length: 6 }, (_, index) => (
+            <StatSkeleton key={index} />
+          ))}
         </div>
-        <dl className="flex items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-800">
-          <dt className={`h-4 w-20 ${bar}`} />
-          <dd className={`h-4 w-24 ${bar}`} />
-        </dl>
       </ComponentCard>
 
       <ComponentCard
         title="Send Bulk Email"
         variant="metric"
-        action={<div className="flex gap-2"><div className={`h-10 w-22 rounded-lg ${bar}`} /><div className={`h-10 w-22 rounded-lg ${bar}`} /></div>}
+        action={
+          <div className="flex gap-2">
+            <div className={`h-10 w-22 rounded-lg ${bar}`} />
+            <div className={`h-10 w-22 rounded-lg ${bar}`} />
+          </div>
+        }
       >
         <div className="grid items-center gap-8 xl:grid-cols-2">
           <div className={`h-64 w-full rounded-xl ${bar}`} />
@@ -48,8 +48,11 @@ export default function BmailerSkeleton() {
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {Array.from({ length: 4 }, (_, index) => <StatSkeleton key={index} />)}
+        <div className={`h-5 w-32 ${bar}`} />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
+          {Array.from({ length: 6 }, (_, index) => (
+            <StatSkeleton key={index} />
+          ))}
         </div>
       </ComponentCard>
     </div>
