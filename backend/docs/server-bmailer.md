@@ -24,7 +24,7 @@ Backend paths below require an authenticated session. Missing sessions return 40
 | GET SERVER/settings | Developer | dailyLimit, cooldownMin, cooldownMax and the 20 newest audit entries. |
 | PATCH SERVER/settings | Developer | Accepts dailyLimit, the complete cooldown pair, or both. Valid ranges are 1–100000 and 30–90 seconds. Returns 204 or field-specific 422 errors. |
 | GET /api/bmailers/server | Admin, Tester | Held snapshot shown below. No provider URL or recipient details. |
-| GET /api/scraper/leads | Admin, Tester | Each lead includes source and serverEligibility keyed by address. Values are eligible, unauthorized or suppressed. |
+| GET /api/scraper/leads | Admin, Tester | Returns contact details, source and provider filters. The list skips per-address server eligibility checks. |
 | GET /api/mail-profiles | Admin, Tester | Separate from the fixed test message. Profile management stays Admin-only. |
 
 ### Diagnostic example

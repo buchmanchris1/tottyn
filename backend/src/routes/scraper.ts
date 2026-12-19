@@ -42,8 +42,6 @@ scraperRouter.get("/leads", async (_req, res) => {
        'correspondentPhone', details->'correspondentPhone',
        'correspondentAddress', details->'correspondentAddress',
        'source', coalesce(details->>'source','unknown'),
-       'serverEligibility', (SELECT jsonb_object_agg(email, tottyn_mail.server_recipient_eligibility(email))
-         FROM jsonb_array_elements_text(contact.emails) AS email WHERE email IS NOT NULL),
        'emailProvider', email_provider,
        'emailProviders', ARRAY(
          SELECT DISTINCT tottyn_scraper.email_provider_for(email)

@@ -106,8 +106,9 @@ test("server diagnostics, campaign safeguards and reporting in isolated PostgreS
   const {leads} = await (await request("/scraper/leads")).json();
   assert.equal(leads[0].source,"excel_upload");
   assert.equal(leads[1].source,"public_record");
-  assert.equal(leads[1].serverEligibility["b@example.invalid"],"suppressed");
-  assert.equal(leads[1].serverEligibility["d@example.invalid"],"unauthorized");
+  assert.ok(leads.every(lead => !("serverEligibility" in lead)));
+  assert.deepEqual(leads[0].correspondentEmails, [" A@example.invalid "]);
+  assert.deepEqual(leads[1].correspondentEmails, ["a@example.invalid", "b@example.invalid", "bad", "c@example.invalid", "d@example.invalid"]);
   role = "Developer";
   assert.equal((await request("/bulk")).status, 403);
   const [item] = await (await request("/mail/server")).json();
