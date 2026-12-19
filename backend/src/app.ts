@@ -29,6 +29,7 @@ export function createApp(redis: Redis) {
   app.use(helmet());
   app.use(cors({ origin: env.corsOrigins, credentials: true }));
   app.use(createRateLimiter(redis));
+  app.use(["/api/mailers/mailboxes/server","/api/mailboxes/server"], express.json({ limit: "8kb" }));
   app.use(express.json({ limit: "2mb" }));
 
   app.use("/api/auth", createAuthRouter(redis));

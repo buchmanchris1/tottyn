@@ -5,17 +5,21 @@ interface QuotaCardProps {
   title?: string;
   sent: number;
   limit: number;
+  reserved?: number;
+  note?: string;
   showDailyLimit?: boolean;
 }
 
 export default function QuotaCard({
   sent,
+  reserved = 0,
+  note,
   limit,
   title = "Mailbox Quota",
   showDailyLimit = false,
 }: QuotaCardProps) {
   const usage = limit > 0 ? (sent / limit) * 100 : 0;
-  const remaining = Math.max(limit - sent, 0);
+  const remaining = Math.max(limit - sent - reserved, 0);
 
   return (
     <ComponentCard title={title} variant="metric">
@@ -38,9 +42,11 @@ export default function QuotaCard({
         />
         <div className="flex flex-wrap justify-between gap-2 text-sm text-gray-500 dark:text-gray-400">
           <span>{sent.toLocaleString("en")} sent</span>
+          {reserved > 0 && <span>{reserved.toLocaleString("en")} reserved</span>}
           <span>{remaining.toLocaleString("en")} remaining</span>
         </div>
       </div>
+      {note && <p className="text-sm text-gray-500 dark:text-gray-400">{note}</p>}
       {showDailyLimit && (
         <dl className="flex items-center justify-between gap-3 border-t border-gray-200 pt-4 text-sm dark:border-gray-800">
           <dt className="text-gray-500 dark:text-gray-400">Daily limit</dt>

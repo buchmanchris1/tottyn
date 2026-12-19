@@ -15,12 +15,14 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { shakeInvalidForm } from "@/utils/shake-invalid-inputs";
+import ServerTests from "./server-tests";
 import { MailboxError, mailboxRequest } from "./data";
 
 export type ServerApi = {
   id: string;
   name: string;
   origin: string;
+  revision: number;
   connectivity: "reachable" | "unreachable" | "untested";
   health: "healthy" | "failed" | "untested";
   readiness: "ready" | "not_ready" | "untested";
@@ -219,8 +221,9 @@ export default function ServerApis({
               return (
                 <div title={server?.deliveryHold} className="space-y-1">
                   <Badge size="sm" color={authorized ? "success" : "warning"}>
-                    {authorized ? "Authorized" : "Not authorized"}
+                    {authorized ? "Authorized" : "Campaigns disabled"}
                   </Badge>
+                  {server && <ServerTests key={server.id+server.revision} server={server} reload={reload} />}
                   <p>
                     Delivery test ·{" "}
                     {server?.deliveryTest === "verified"

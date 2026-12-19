@@ -1,14 +1,12 @@
-# Server Bmailer implementation report
+# Server BMailer integration
 
-Reviewed base commit on 2026-12-17 was `167ff72c92211b7500ff94e105e56005e52d61c0`. Verification used isolated test infrastructure. No deployment, production migration or live email test was performed.
+**Campaign execution remains disabled.** Only a Developer can explicitly confirm one fixed test message. Registration, health checks and adding a sender never send mail. The Admin and Tester page reads the snapshot. Its Start and Reset controls are disabled, the Next.js campaign proxy exports GET only and authenticated campaign writes still return 409. There is no campaign dispatch worker. The normal mailbox worker and policy are unchanged.
 
-**Production delivery remains disabled.** The mounted Server Bmailer API permits only the read-only snapshot. Authenticated campaign mutations return 409 before any queue, reservation or transport operation. The Next.js Server Bmailer proxy exports GET only. Delivery tests also return 409. The mailbox SMTP worker, bulk worker and existing bulk delivery policy are unchanged.
+## Administration
 
-## Using the simulation
+In Developer → Mail Infrastructure use Add Server. The diagnostics flask performs read-only checks. Test message opens that server's identity and recipient selector, revision, UUID and recent history. Review test generates one UUID and confirmation submits it. Use Refresh for one pending message or Reload to reread local history. These actions do not resubmit mail.
 
-Open Server Bmailer as Admin or Tester and select **Try simulation**. Choose the built-in profile or a complete saved Mail Profile, optionally split recipients between two profiles, choose a count and open a mock inbox preview. Start, pause, resume, cancel, retry a simulated failure or reset. Exiting or reloading discards local state.
-
-The browser uses four invented serials (SIM-1001 through SIM-1004), a shared address, a multi-address lead and one blocked address. Seven distinct addresses yield six selectable recipients, all at example.invalid. The simulator reads saved profiles through the existing GET endpoint. It renders plain text with fictional values and substitutes [sample] for unsupported fields. It never renders provider HTML, calls SMTP, submits a campaign, updates leads or writes a quota, suppression or delivery record. Results are deterministic examples. Cancellation preserves handoffs already made and cancels pending work. No inbox delivery is implied.
+Server Quota uses the same card as Mailbox Quota. The sent value measures provider submissions charged to the daily limit. Reservations reduce remaining quota. The BMailing ring shows the share processed for the latest campaign, excluding cancelled and unsubscribed addresses. Sent counts destination SMTP confirmations, Failed combines failures and bounces, Remaining includes local acceptance awaiting confirmation, and Needs review flags failed or bounced recipients. Test messages never contribute to campaign counts. The old simulation stays isolated in offline tests.
 
 ## Implemented contract
 
@@ -16,15 +14,18 @@ Backend paths below require an authenticated session. Missing sessions return 40
 
 | Request | Access | Behavior |
 | --- | --- | --- |
-| GET SERVER | Developer | Array of summaries with id, name, origin, seven diagnostic indicators, diagnosticError, availability, dailyLimit, usedToday, reserved, remaining, lastUsageUpdate and resetTimezone. Full paths and credentials stay on the backend. |
+| GET SERVER | Developer | Array of summaries with id, revision, name, origin, seven diagnostic indicators, diagnosticError, availability, dailyLimit, usedToday, reserved, remaining, lastUsageUpdate and resetTimezone. Full paths and credentials stay on the backend. |
 | PUT SERVER | Developer | Public name and HTTPS api, optional id. Blank endpoint on edit preserves the current URL. Endpoint replacement clears diagnostics. Returns 204, 422 for invalid inputs or 409 for duplicates. |
 | DELETE SERVER/:id | Developer | Returns 204. Recorded usage prevents deletion with 409. |
 | POST SERVER/:id/test | Developer | Empty request or kind diagnostics probes health and readiness. Returns 200 on success, 502 on diagnostic failure or 409 for a stale revision or kind delivery. Re-read the list to see partial results. |
+| GET SERVER/:id/tests | Developer | Returns scopes, blocked (a reason or null) and history (20 newest attempts with normalized events). A scope includes id, name, from, to and fingerprint. |
+| POST SERVER/:id/tests | Developer | Requires key, scope, fingerprint and confirmed true. Returns 202 for provider acceptance, 200 for a known key, 422 for malformed confirmation, 409 for conflicts or failed eligibility, 502 on upstream failure. |
+| POST SERVER/:id/tests/:attempt/refresh | Developer | Reads the provider state once. Returns 204 after recording the result or safe error. Returns 409 for an unavailable, leased, unknown or terminal attempt. |
 | GET SERVER/settings | Developer | dailyLimit, cooldownMin, cooldownMax and the 20 newest audit entries. |
 | PATCH SERVER/settings | Developer | Accepts dailyLimit, the complete cooldown pair, or both. Valid ranges are 1–100000 and 30–90 seconds. Returns 204 or field-specific 422 errors. |
 | GET /api/bmailers/server | Admin, Tester | Held snapshot shown below. No provider URL or recipient details. |
 | GET /api/scraper/leads | Admin, Tester | Each lead includes source and serverEligibility keyed by address. Values are eligible, unauthorized or suppressed. |
-| GET /api/mail-profiles | Admin, Tester | Existing read-only input to previews. Profile management stays Admin-only. |
+| GET /api/mail-profiles | Admin, Tester | Separate from the fixed test message. Profile management stays Admin-only. |
 
 ### Diagnostic example
 
@@ -52,7 +53,7 @@ Successful diagnostic response when a backend credential was provided and acknow
 {
   "connectivity":"reachable","health":"healthy","readiness":"ready",
   "authentication":"authenticated","deliveryTest":"unverified",
-  "deliveryAuthorized":false,"deliveryHold":"Server delivery is not connected.",
+  "deliveryAuthorized":false,"deliveryHold":"Campaign execution is disabled.",
   "checkedAt":"2026-12-17T10:00:00.000Z"
 }
 ```
@@ -65,68 +66,101 @@ Only public HTTPS hostnames on port 443 with simple public paths are accepted. U
 
 ```json
 {
-  "deliveryHold":"Server delivery is not connected.","deliveryAuthorized":false,
+  "deliveryHold":"Campaign execution is disabled.","deliveryAuthorized":false,
   "quota":{"dailyLimit":1000,"serverCount":2,"limit":2000,"used":17,"sent":17,
     "reserved":10,"remaining":1973,"authorizedRemaining":0,"available":1,
     "lastUsageUpdate":"2026-12-17T10:00:00.000Z","resetTimezone":"UTC"},
   "pool":{"leads":4,"uniqueAddresses":7,"suppressed":1,"unauthorized":5,"recipients":1},
   "statuses":{"queued":0,"processing":0,"accepted":0,"delivered":0,
     "failed":0,"bounced":0,"unsubscribed":0,"cancelled":0},
+  "campaign":{"phase":null,"sent":0,"failed":0,"remaining":0,"needsReview":0},
   "run":null,"review":[]
 }
 ```
 
-Configured total includes offline servers. Used is recorded daily usage, with sent retained as a compatibility alias. Remaining sums each server's nonnegative limit less usage and reservations. Authorized remaining stays zero. Midnight follows the database session timezone. Last usage update can be null for an empty day or legacy row. Usage is not synchronized from an external provider.
+Configured total includes offline servers. Used is recorded daily usage, with sent retained as a compatibility alias. Remaining sums each server's nonnegative limit less usage and reservations. Authorized remaining stays zero. The accounting day starts at midnight UTC. Last usage update can be null for an empty day or legacy row. Usage is not synchronized from an external provider.
 
 Pool counts deduplicate trimmed, lowercased valid addresses across leads. Source is excel_upload, public_record, manual_review or unknown for legacy records. No source, purchase or public record establishes permission. A separate authorization needs a source, evidence reference and effective timestamp, with no revocation or elapsed expiry. Suppressions for unsubscribe, hard bounce, complaint and manual block always override grants. Lead cleanup and re-import leave these records intact. No public grant endpoint is implemented.
 
 Each latest-campaign address occupies one current state. Queued and processing precede handoff. Accepted records SMTP acceptance only. Delivered requires separate confirmation. A failed submission differs from a hard bounce. Unsubscribed and cancelled have separate counts. No provider webhook or live receipt verifier currently populates these outcomes.
 
-## Database and rollback
+## Explicit test contract
 
-The existing migration runner includes [server-apis.sql](../src/db/server-apis.sql). The migration is transactional and repeatable. Deploy schema before backend and dashboard. Test only in an isolated database.
+Use only the scope and fingerprint returned by the same server. The browser cannot supply a recipient, template, HTML or credentials. This synthetic request shows the shape. The placeholder hash will fail validation against a real message.
 
-- server_apis gains validated probe flags, authentication and a safe diagnostic error. Legacy code-only checks require a fresh probe.
-- server_daily_usage gains reserved and updated_at. The server_capacity view supplies daily counters and availability. Triggers serialize capacity changes, reject negative reservations and prevent today's committed usage from exceeding the configured limit. Existing historical counters are retained.
-- server_config_audit records actor ID, action, server ID when applicable, timestamp and numeric settings for settings changes. Server configuration mutations and audit writes share one SQL statement. No endpoint, token, lead address or message content enters the audit.
-- server_authorizations is independent of lead storage and server_suppressions. The eligibility function and trigger recheck authorization when queuing and processing. Recipient status constraints include processing and cancelled. The existing unique submission key, fingerprint replay check and per-campaign unique address remain. No HTTP endpoint invokes reservation under the hold.
+```json
+{"key":"00000000-0000-4000-8000-000000000001","scope":"00000000-0000-4000-8000-000000000002","fingerprint":"0000000000000000000000000000000000000000000000000000000000000000","confirmed":true}
+```
 
-**Rollback** — Keep the delivery hold enforced. Before deployment take a verified database backup and record the application SHA. For an application rollback, revert the dashboard and API together and retain the stricter database guards, audit, grants and suppressions. The old UI cannot represent processing or cancelled states. For a schema rollback, stop writers and restore the pre-change backup into an isolated replacement database, reconcile newer usage, audit, grants and suppressions, and validate the hold and record counts before cutover. Avoid replaying the old permissive eligibility function or dropping recipient protections. A failed migration rolls back as one transaction.
+Example accepted response
 
-## Environment and verification
+```json
+{"id":"00000000-0000-4000-8000-000000000001","providerId":"00000000-0000-4000-8000-000000000003","state":"queued","problem":null,"duplicate":false}
+```
 
-Environment names only. Existing backend configuration uses DATABASE_URL, REDIS_URL, NODE_ENV, PORT, CORS_ORIGINS, TRUST_PROXY_HOPS, RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX_REQUESTS and RATE_LIMIT_KEY_PREFIX. The dashboard proxy uses BACKEND_API_URL. Optional backend-only diagnostics use SERVER_DIAGNOSTIC_BASE_URL and SERVER_DIAGNOSTIC_TOKEN. Existing mailbox tests use a disposable SMTP_ENCRYPTION_KEY. Browser simulation requires no credentials.
+Tottyn creates the five provider fields in order from the approved sender, recipient and restricted display name. Subject is the name followed by “ integration test”. The HTML contains the name in an h2 and “Authorized integration test.” in a paragraph. The fingerprint is SHA-256 over the exact UTF-8 JSON bytes. POST /send uses a submission bearer and Idempotency-Key equal to the request UUID. The client requires a UUID, recognized status and duplicate false on 202 or true on 200. No POST status establishes final delivery.
 
-| Check | Result |
+GET /messages/:id uses the submission bearer. The current parser expects this illustrative SQLite format and treats timestamps as UTC. Confirm the format and timezone with the operator before rollout. The UUID must match. Only normalized status and time are retained for events. Free text and raw errors are discarded.
+
+```json
+{"id":"00000000-0000-4000-8000-000000000003","status":"delivered","created_at":"2026-12-19 10:00:00","updated_at":"2026-12-19 10:00:30","events":[{"event_type":"accepted","error_code":null,"created_at":"2026-12-19 10:00:01"},{"event_type":"delivered","error_code":null,"created_at":"2026-12-19 10:00:30"}]}
+```
+
+Queued means recorded, processing is unresolved, accepted means local Postfix acceptance, and delivered means destination SMTP acceptance. Inbox placement is unknown. Failed, bounced, cancelled and delivered end polling. A bounce adds an independent suppression. The HTTPS client uses the same DNS and TLS policy as diagnostics, a six-second request timeout, 64 KiB message response limit and at most 256 events. The backend accepts at most 8 KiB for infrastructure JSON.
+
+## Configuration and verification boundary
+
+Use a backend secret manager to inject the following names. Do not store values in Git, the dashboard, SQL, command arguments or logs.
+
+- DATABASE_URL, REDIS_URL and existing API environment settings remain required. BACKEND_API_URL is the dashboard server's backend origin.
+- The reference for each instance is its UUID without hyphens, uppercased. Replace ID in BMAILER_ID_BASE_URL, BMAILER_ID_DIAGNOSTIC_TOKEN and BMAILER_ID_SUBMISSION_TOKEN with that reference. The normalized URL must exactly match. Map the provider's SERVER_DIAGNOSTIC_TOKEN and SERVER_SUBMISSION_TOKEN to the respective distinct high-entropy secrets (16–2048 printable non-space ASCII characters). A legacy SERVER_DIAGNOSTIC_BASE_URL and SERVER_DIAGNOSTIC_TOKEN pair can only diagnose.
+- Rotate in the secret manager and restart all API and worker processes together. The stored digest of the URL and credential pair invalidates prior test readiness on rotation. Run both diagnostics again. Only fresh, validated 200 JSON probes with authenticated readiness permit a test. A 204 is diagnostic only. The provider checks submission permission independently.
+- BMAILER_SYNC_ENABLED enables the read-only worker only when explicitly set to 1. Manual refresh works independently. No setting enables campaign execution.
+
+The first intended binding is TechSaws on https://api.techsaws.com with tmnotice@techsaws.com and the single operator-approved Gmail address supplied privately. Nothing is seeded. No provider capability discovery endpoint was supplied. A trusted operator must verify the exact scope against provider restrictions and record evidence separately. Do not accept user uploads as grants.
+
+1. Register the server and obtain its UUID and revision. Preserve the URL when renaming. Replacing an endpoint increments the revision, clears diagnostics and invalidates previous scope selections. Resolve pending work before replacement.
+2. With a restricted provisioning role, record server_domains by server_id, revision and lowercase domain. Set verification_ref only after verification. Insert server_identities for that tuple with sender, sender_name, optional daily_limit and independent verification_ref. A null reference at either level disables selection. Keep identity and scope bindings immutable. Revoke old approvals before replacing them.
+3. Require a current server_authorizations row for the normalized recipient with source, evidence_ref and authorized_at. Record server_test_scopes for that identity_id and recipient with approval_ref. Set revoked_at to revoke. A test scope never authorizes campaigns. Restrict table grants so the web role cannot issue new approvals. The web app has no provisioning or token entry endpoint.
+4. Check authorization, expiration, suppressions, credential revision and the operator's external provider limits before any separately approved real test. Registration and quota totals provide no proof of SMTP capacity.
+
+## Persistence, concurrency and recovery
+
+The existing db:migrate runner applies src/db/server-apis.sql in a transaction. It adds domain, identity and scope tables, verified_tests, server_attempts, server_events, due-work and uniqueness indexes, credential stamps and cooldown timestamps. server_campaigns has a separate phase and identity. server_dispatches records staging keys, provider IDs, review flags and reservation dates. Draft to ready checks identity and recipient evidence and stages unique work. Cancellation marks queued entries cancelled. The transition guard models running, paused, completed and failed but rejects entry into running. Future execution needs separate provider approval, per-recipient rechecks, dispatch reservation and recovery code. These are intentionally unavailable.
+
+Each test locks its server row and takes a shared settings lock, reserves one UTC unit and commits an uncertain attempt and actor audit before the network write. A random per-instance cooldown respects the configured 30–90 second bounds. Limits include outstanding reservations. An optional identity limit counts non-released attempts. Clear validation or authentication rejection releases the reservation. Acceptance charges exactly once even if a later event reports failure or cancellation. Uncertain outcomes retain the reservation. An unresolved scope blocks a second key. Identical replays read the recorded outcome. Conflicting replays return 409.
+
+The optional worker claims up to eight due records per pass using SKIP LOCKED and a 60-second fenced lease, with a five-second pause between passes. It reads pending states at 30-second intervals and backs off five minutes after errors. It never calls /send. Repeated event tuples are unique, and older snapshots cannot regress state. A stale revision cannot redirect reads. Shutdown stops claiming work and drains the active read. Review the audit table, attempt problems and bmailer_sync_failed logs. Unknown outcomes without provider IDs need manual provider journal investigation using the request key. Never recreate or replay those submissions. There is no provider lookup-by-key contract.
+
+## Deployment and rollback
+
+Back up the database, check UTC accounting at cutover, restrict egress, verify database permissions and test the migration twice in staging before any approved rollout. Apply the schema before the backend and dashboard. Start with no credentials or worker enabled. No deployment was performed here.
+
+For rollback stop writers, disable the worker, remove the instance credentials and revert the API and UI together. Retain populated tables, authorization records, suppressions, usage and idempotency history. For an unused installation only, run src/db/rollback-server-tests.sql manually and immediately reapply the previous revision of server-apis.sql to restore prior capacity definitions. The rollback refuses populated integration data. For a populated schema restore a backup into a separate database and reconcile newer records before any cutover.
+
+## Offline verification
+
+- From backend run npm run typecheck and node --test scripts/*.test.mjs with disposable test configuration. Run node scripts/check-server-concurrency.mjs with initdb and pg_ctl on PATH as an unprivileged user. It creates and removes its own Unix-socket PostgreSQL cluster, checks migrations, rollback, concurrency, lead integrity, and runs check-bmailer.mjs with mock HTTPS and local Express.
+- From admin run npx tsc --noEmit, npm run lint and node --test scripts/*.test.mjs. For node scripts/check-server-ui.mjs set BROWSER_TOOLS to a disposable npm project with esbuild, playwright-core and @sparticuz/chromium. It intercepts network requests and tests both 1440px and 390px layouts.
+- Real credential validation, recipient approval, exact production event schema, SMTP confirmation and production capacity remain external checks. No live email, VPS changes or external provider tests were performed.
+
+## Verification record and file inventory
+
+The isolated run passed 14 backend tests, three admin simulation tests, native PostgreSQL migration and concurrency checks, and Chromium at 1440 and 390 pixels. Backend, admin and mobile TypeScript passed. Admin and mobile ESLint and Expo public config passed. Expo Doctor passed 19 of 20 checks. It expects React Native 0.88.2 and the unchanged mobile workspace uses 0.88.1. No device or production service was used.
+
+The following paths include the pre-existing dashboard edits in the working tree.
+
+| Area | Files relative to that project |
 | --- | --- |
-| Backend npm run typecheck and admin npx tsc --noEmit | Passed |
-| Admin npm run lint | Passed. The backend has no ESLint script. |
-| Backend node --test scripts/*.test.mjs | 12 passed using isolated PGlite, local Express, mocked transport and mocked DNS/HTTPS. Includes invalid responses, timeouts, failed auth, role enforcement, failed probes preserving leads, audit, capacity, suppressions, replay and delivery hold. |
-| Backend node scripts/check-server-concurrency.mjs | Passed with PostgreSQL 19 on a private Unix socket. Requires initdb and pg_ctl on PATH. Applied all schemas twice, raced usage and limit writes, submitted six concurrent identical reservations and checked stale cleanup, replacement leads and independent suppression. Creates and removes a disposable cluster. |
-| Admin node --test scripts/server-simulation.test.mjs | 3 passed covering duplicate and multiple addresses, interruption, cancellation, reset, completion, handoff versus receipt and retry. |
-| Chromium component checks at 1440px and 390px | Passed with synthetic responses. Checked Mail Infrastructure, Lead Pool, Mail Profiles, server dashboard, two-profile preview, mock inbox and campaign controls. No external requests or mutation requests. |
+| Backend runtime | src/app.ts, src/server.ts, src/routes/server-apis.ts |
+| Backend services | src/services/bmailer-client.ts, bmailer-tests.ts, bmailer-sync.ts, server-diagnostics.ts, server-mail.ts |
+| Database | src/db/server-apis.sql, src/db/rollback-server-tests.sql |
+| Backend checks | scripts/bmailer-client.test.mjs, check-bmailer.mjs, check-server-concurrency.mjs, server-bmailer.test.mjs |
+| Documentation | docs/server-bmailer.md |
+| Admin proxy | src/app/api/mailboxes/[[...path]]/route.ts |
+| Shared card | src/components/common/quota-card.tsx |
+| Developer | src/components/includes/developer/mail-infrastructure/server-apis.tsx, server-tests.tsx |
+| Server BMailer | src/components/includes/server-bmailer/index.tsx, bmailer-skeleton.tsx, campaign-progress-card.tsx, previous removal of simulation-panel.tsx |
+| Browser checks | scripts/check-server-ui.mjs |
 
-No production credentials, live server probes, SMTP delivery, Gmail access or production infrastructure changes were used. The tests do not establish real provider readiness.
-
-## Changed files
-
-- Backend documentation — docs/server-bmailer.md, docs/postfix-health.openapi.json
-- Backend schema — src/db/server-apis.sql
-- Backend routes — src/routes/mailboxes.ts (actor ID only), scraper.ts, sending-settings.ts, server-apis.ts
-- Backend services — src/services/server-audit.ts, server-diagnostics.ts, server-mail.ts, tsdr.ts
-- Backend tests — scripts/check-server-concurrency.mjs, postfix-health.test.mjs, server-bmailer.test.mjs
-- Admin under src/components/includes — developer/mail-infrastructure/{index,server-apis}.tsx, leads/pool/{index.tsx,types.ts}, server-bmailer/{index,bmailer-skeleton,campaign-progress-card,simulation-panel}.tsx and server-bmailer/simulation.ts. Removed the unreachable server-bmailer/reset-button.tsx and review-list.tsx production mutation controls.
-- Admin tests — scripts/server-simulation.test.mjs
-
-## Future dependencies and production readiness
-
-- [x] Enforce the server hold in the backend and a read-only production dashboard.
-- [x] Validate diagnostic responses and isolate browser simulation from delivery and real leads.
-- [x] Enforce separate recipient authorization, suppression checks and configuration auditing.
-- [ ] Deploy and verify the schema, timezone, audit retention, credential rotation and network egress controls in an approved environment.
-- [ ] Integrate a trusted authorization evidence source, revocation handling and verified suppression feeds.
-- [ ] Obtain explicit production approval and an approved provider. No authorization switch or live campaign API exists here.
-- [ ] Implement authenticated receipt verification tied to a controlled test, provider message ID and server revision. Add signed event validation, replay protection and ordering before recording delivery.
-- [ ] Integrate provider usage reconciliation and transactional reservations. Recheck permissions at handoff and recover interrupted operations without resubmitting accepted mail.
-
-Production delivery remains on hold.
+**Readiness decision** — Registration and the scoped model passed isolated checks. Authentication, single-test submission and status reconciliation passed against mocks only. Before live use, verify approved secrets, evidence, network policy, API schema and timestamps, and the provider's actual restrictions. Campaigns remain blocked at both the API and database transition boundaries.

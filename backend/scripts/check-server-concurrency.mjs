@@ -37,6 +37,11 @@ try {
     }
   }
   console.log("double schema passed");
+  const rollback=fs.readFileSync("src/db/rollback-server-tests.sql","utf8");
+  await db.query(rollback);
+  await db.query(rollback);
+  await db.query(fs.readFileSync("src/db/server-apis.sql","utf8"));
+  console.log("empty rollback and reapply passed");
   const sid = randomUUID();
   await db.query(
     "INSERT INTO tottyn_mail.server_apis(id,name,api) VALUES ($1,'Demo','https://example.invalid/api')",
@@ -106,6 +111,13 @@ try {
     recipients: 0,
   });
   console.log("lead concurrency, re-import and suppression passed");
+  const { checkBmailer } = await import("./check-bmailer.mjs");
+  await checkBmailer(db);
+  const client = await db.connect();
+  try {
+    await assert.rejects(client.query(rollback),/Retain populated/);
+    await client.query("ROLLBACK");
+  } finally { client.release(); }
 } finally {
   await db.end();
   if (started) execFileSync("pg_ctl", ["-D", cluster, "-w", "stop"]);

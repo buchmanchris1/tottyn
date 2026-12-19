@@ -1,3 +1,4 @@
+import { runStatusWorker } from "./services/bmailer-sync.ts";
 import { createServer, type Server } from "node:http";
 import { createApp } from "./app.ts";
 import { env } from "./config/env.ts";
@@ -65,6 +66,7 @@ try {
     });
     server.listen(env.port, () => {
       const workers = [runScraper(redis, workerAbort.signal), runBulkMailQueue(workerAbort.signal)];
+      if (process.env.BMAILER_SYNC_ENABLED === "1") workers.push(runStatusWorker(workerAbort.signal));
       if (mailboxKey()) workers.push(runMailboxQueue(workerAbort.signal));
       if (process.env.MOBILE_PUSH_ENABLED === "1") workers.push(runMobilePush(workerAbort.signal));
       worker = Promise.all(workers).then(() => undefined);

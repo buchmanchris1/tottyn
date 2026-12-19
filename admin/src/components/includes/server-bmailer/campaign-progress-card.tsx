@@ -2,13 +2,11 @@
 
 import ComponentCard from "@/components/common/component-card";
 import WorkflowLoader from "@/components/common/workflow-loader";
-import { TextButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { ApexOptions } from "apexcharts";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { stages, type Counts } from "./simulation";
-import type { ReactNode } from "react";
 
 const workflowNodes = [
   "/images/bulk-mailing-step-01.svg",
@@ -28,24 +26,11 @@ const workflowNodes = [
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
 });
-const labels = stages.map((stage) =>
-  stage === "accepted"
-    ? "SMTP accepted"
-    : stage[0].toUpperCase() + stage.slice(1),
-);
+const labels = ["Sent", "Failed", "Remaining"];
 const options: ApexOptions = {
   chart: { fontFamily: "Outfit, sans-serif", sparkline: { enabled: true } },
-  labels: [...labels],
-  colors: [
-    "#98a2b3",
-    "#ffb900",
-    "#465fff",
-    "#00d66f",
-    "#fb2c36",
-    "#ff8904",
-    "#bf79f9",
-    "#667085",
-  ],
+  labels,
+  colors: ["#465fff", "#7592ff", "#dde8ff"],
   stroke: { width: 0 },
   legend: { show: false },
   dataLabels: { enabled: false },
@@ -54,71 +39,56 @@ const options: ApexOptions = {
 };
 
 interface CampaignProgressCardProps {
-  statuses: Counts;
-  running?: boolean;
-  paused?: boolean;
-  canStart?: boolean;
-  onAction?: () => void;
-  resetAction: ReactNode;
-  title?: string;
+  phase: string | null;
+  target: number;
+  sent: number;
+  failed: number;
+  needsReview: number;
 }
 
 export default function CampaignProgressCard({
-  statuses,
-  running = false,
-  paused = false,
-  canStart = false,
-  onAction,
-  resetAction,
-  title = "Send Bulk Email",
+  phase,
+  target,
+  sent,
+  failed,
+  needsReview,
 }: CampaignProgressCardProps) {
-  const series = stages.map((stage) => statuses[stage]);
-  const total = series.reduce((sum, count) => sum + count, 0);
-  const dots = [
-    "bg-gray-400",
-    "bg-amber-400",
-    "bg-brand-500",
-    "bg-green-500",
-    "bg-red-500",
-    "bg-orange-400",
-    "bg-purple-400",
-    "bg-gray-500",
+  const processed = sent + failed;
+  const remaining = Math.max(0, target - processed);
+  const percent = target
+    ? Math.min(100, Math.floor((processed / target) * 100))
+    : 0;
+  const stats = [
+    { label: labels[0], value: sent, dot: "bg-brand-500" },
+    { label: labels[1], value: failed, dot: "bg-brand-400" },
+    { label: labels[2], value: remaining, dot: "bg-brand-100" },
+    { label: "Needs review", value: needsReview, dot: "bg-gray-400" },
   ];
-  const stats = labels.map((label, i) => ({
-    label,
-    value: series[i],
-    dot: dots[i],
-  }));
 
   return (
     <ComponentCard
-      title={title}
+      title="BMailing"
       variant="metric"
       action={
-        <div className="flex flex-wrap items-center gap-2">
-          <TextButton
-            type="button"
-            variant="black"
-            className="w-22"
-            pending={false}
-            disabled={!running && !paused && !canStart}
-            onClick={onAction}
-          >
-            {running ? "Pause" : paused ? "Resume" : "Start"}
-          </TextButton>
-          {resetAction}
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="black" className="w-22" disabled>
+            Start
+          </Button>
+          <Button type="button" variant="destructive" className="w-22" disabled>
+            Reset
+          </Button>
         </div>
       }
     >
       <div className="grid items-center gap-8 xl:grid-cols-2">
-        <WorkflowLoader running={running} nodes={workflowNodes} />
+        <WorkflowLoader running={phase === "running"} nodes={workflowNodes} />
         <div className="relative mx-auto w-full max-w-60">
           <div aria-hidden="true" className="aspect-square">
-            {total ? (
+            {target ? (
               <ReactApexChart
                 type="donut"
                 options={options}
-                series={series}
+                series={[sent, failed, remaining]}
                 width="100%"
                 height="100%"
               />
@@ -128,22 +98,18 @@ export default function CampaignProgressCard({
           </div>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <p className="text-heading-five font-semibold text-gray-800 tabular-nums dark:text-white/90">
-              {total.toLocaleString("en")}
+              {percent}%
             </p>
-            <span className="text-sm text-gray-500 dark:text-gray-400">
-              Recipients
-            </span>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {phase ? phase[0].toUpperCase() + phase.slice(1) : "Idle"}
+            </p>
           </div>
         </div>
       </div>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
-        SMTP accepted means the server took the message. Delivered requires a
-        separate delivery confirmation.
-      </p>
-      <dl className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map(({ label, value, dot }) => (
           <Card key={label} variant="stat" size="sm">
-            <dt className="flex items-center gap-2 text-sm font-medium wrap-anywhere text-gray-500 dark:text-gray-400">
+            <dt className="flex items-center gap-2 text-sm font-medium text-gray-500 dark:text-gray-400">
               {dot && (
                 <span
                   aria-hidden

@@ -45,7 +45,7 @@ test("server diagnostics, campaign safeguards and reporting in isolated PostgreS
   await db.exec(schema);
   const id = randomUUID();
   await db.query("INSERT INTO tottyn_mail.server_apis(id,name,api,status) VALUES ($1,'Example','https://example.invalid/private-path','passed')", [id]);
-  await db.query("INSERT INTO tottyn_mail.server_daily_usage(server_id,usage_day,sent) VALUES ($1,current_date,17),($1,current_date-1,25)", [id]);
+  await db.query("INSERT INTO tottyn_mail.server_daily_usage(server_id,usage_day,sent) VALUES ($1,(now() AT TIME ZONE 'UTC')::date,17),($1,(now() AT TIME ZONE 'UTC')::date-1,25)", [id]);
   await db.exec(`INSERT INTO tottyn_scraper.leads(serial_number,details) VALUES
     ('SIM-2001','{"source":"excel_upload","correspondentEmail":" A@example.invalid "}'::jsonb),
     ('SIM-2002','{"source":"public_record","correspondentEmails":["a@example.invalid","b@example.invalid","bad","c@example.invalid","d@example.invalid"]}'::jsonb);
@@ -61,7 +61,7 @@ test("server diagnostics, campaign safeguards and reporting in isolated PostgreS
   const before = (await db.query("SELECT * FROM tottyn_scraper.leads ORDER BY serial_number")).rows;
   await assert.rejects(db.query("UPDATE tottyn_mail.server_daily_usage SET reserved=-1"), {code:"23514"});
   await assert.rejects(db.query("UPDATE tottyn_mail.server_daily_usage SET reserved=1000"), {code:"23514"});
-  await db.query("UPDATE tottyn_mail.server_daily_usage SET reserved=10 WHERE usage_day=current_date");
+  await db.query("UPDATE tottyn_mail.server_daily_usage SET reserved=10 WHERE usage_day=(now() AT TIME ZONE 'UTC')::date");
   assert.equal((await serverSnapshot(db)).quota.remaining,973);
 
   t.mock.method(Resolver.prototype, "resolve4", async () => ["8.8.8.8"]);
@@ -127,7 +127,7 @@ test("server diagnostics, campaign safeguards and reporting in isolated PostgreS
   const {checkedAt,...checks} = await (await diagnostics()).json();
   assert.ok(checkedAt);
   assert.deepEqual(checks, serverChecks(204, 204, true, true, "unconfigured"));
-  assert.equal((await serverSnapshot(db)).quota.available,1);
+  assert.equal((await serverSnapshot(db)).quota.available,0);
   assert.equal((await request("/mail/server/settings","PATCH",{ dailyLimit:26 })).status,422);
   assert.equal((await request("/mail/server/settings","PATCH",{ dailyLimit:500 })).status,204);
   assert.equal((await request("/mail/server","PUT",{id,name:"Updated"})).status,204);

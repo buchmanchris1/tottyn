@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { requireRole } from "@/utils/auth-server";
 import { acceptsAdminOrigin } from "@/utils/admin-origin";
 import { sessionCookie } from "@/utils/session-cookie";
 
@@ -9,10 +10,17 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
     return NextResponse.json({ error: { message: "Invalid request origin." } }, { status: 403 });
   }
   const path = (await params).path?.join("/") ?? "";
-  if (path && !/^(settings|server\/settings|send|lead|(?:account|server)(?:\/[\da-f-]{36}(?:\/test)?)?)$/i.test(path)) {
+  const tests = /^server\/[a-f0-9-]{36}\/tests(?:\/[a-f0-9-]{36}\/refresh)?$/i.test(path);
+  if (path && !tests && !/^(settings|server\/settings|send|lead|(?:account|server)(?:\/[\da-f-]{36}(?:\/test)?)?)$/i.test(path)) {
     return new NextResponse(null, { status: 404 });
   }
   try {
+    if (tests) {
+      const {authorized}=await requireRole(["Developer"]);
+      if(!authorized) return new NextResponse(null,{status:403});
+      if(!["GET","POST"].includes(request.method)) return new NextResponse(null,{status:405});
+      if(Number(request.headers.get("content-length"))>8192) return new NextResponse(null,{status:413});
+    }
     const url = new URL("/api/mailers/mailboxes/" + path, process.env.BACKEND_API_URL ?? "http://localhost:4000");
     const upstream = await fetch(url, {
       method: request.method, cache: "no-store", redirect: "error",
